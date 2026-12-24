@@ -224,6 +224,11 @@
         "id": "medical-research-portfolio-memory-curator",
         "path": "./skills/medical-research-portfolio-memory-curator",
         "exposure": "opt_in"
+      },
+      {
+        "id": "academic-defense-prep",
+        "path": "./skills/academic-defense-prep",
+        "exposure": "opt_in"
       }
     ]
   },

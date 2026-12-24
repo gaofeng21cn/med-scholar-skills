@@ -1279,7 +1279,8 @@
         "medical-display-regression-debugger",
         "medical-publication-strategy-memory-curator",
         "medical-research-portfolio-memory-curator",
-        "medical-methodology-routeback-reviewer"
+        "medical-methodology-routeback-reviewer",
+        "academic-defense-prep"
       ],
       "default_exposure": false,
       "optional_named_specialty_only": true,
@@ -2273,6 +2274,51 @@
       "blocks_core_progress_when_missing": false,
       "default_exposure": false,
       "optional_named_specialty_only": true
+    },
+    {
+      "skill_id": "academic-defense-prep",
+      "canonical_path": "skills/academic-defense-prep/SKILL.md",
+      "external_repo_ref": "external_repo:mas-scholar-skills/skills/academic-defense-prep/SKILL.md",
+      "source_contract_ref": "contracts/scholar-skills-capability-modules.json#/medical_method_specialist_pack_policy",
+      "tokens": [
+        "academic-defense-prep",
+        "academic_defense",
+        "dissertation_defense",
+        "oral_script",
+        "speaker_notes",
+        "defense_questions",
+        "storyline_pacing"
+      ],
+      "verification_refs": [
+        "scripts/verify.sh#academic-defense-prep-frontmatter",
+        "scripts/verify.sh#medical-method-specialist-no-authority-token-policy",
+        "contracts/scholar-skills-capability-modules.json#/medical_method_specialist_pack_policy"
+      ],
+      "candidate_ref_families": [
+        "defense_storyline_ref",
+        "timed_oral_script_ref",
+        "slide_speaker_notes_ref",
+        "reviewer_qa_packet_ref",
+        "claim_source_trace_ref",
+        "owner_gate_handoff_ref"
+      ],
+      "authority_boundary": {
+        "can_replace_default_eight_skills": false,
+        "can_block_default_core_progress_when_missing": false,
+        "can_write_domain_truth": false,
+        "can_write_runtime_state": false,
+        "can_mutate_artifact_body": false,
+        "can_sign_owner_receipt": false,
+        "can_create_typed_blocker": false,
+        "can_claim_quality_verdict": false,
+        "can_claim_publication_readiness": false,
+        "can_claim_current_package_authority": false,
+        "can_claim_owner_closeout": false
+      },
+      "optional_medical_method_specialist": true,
+      "blocks_core_progress_when_missing": false,
+      "default_exposure": false,
+      "optional_named_specialty_only": true
     }
   ],
   "advanced_specialist_pack_policy_ref": "contracts/scholar-skills-capability-modules.json#/advanced_specialist_pack_policy",
@@ -2355,7 +2401,8 @@
     "medical-registry-atlas-story-architect",
     "medical-display-regression-debugger",
     "medical-data-freeze-and-analysis-readiness-reviewer",
-    "medical-research-portfolio-memory-curator"
+    "medical-research-portfolio-memory-curator",
+    "academic-defense-prep"
   ],
   "optional_specialist_no_regression_map": [
     {
@@ -2561,6 +2608,16 @@
     {
       "skill_id": "medical-research-portfolio-memory-curator",
       "canonical_path": "skills/medical-research-portfolio-memory-curator/SKILL.md",
+      "router_or_reviewer_entry": "medical-publication-routeback-reviewer",
+      "capability_preserved_as": "real_named_specialty_skill",
+      "default_exposure": false,
+      "exposure_scope": "optional_named_specialty_only",
+      "blocks_core_progress_when_missing": false,
+      "source_contract_ref": "contracts/scholar-skills-capability-modules.json#/medical_method_specialist_pack_policy"
+    },
+    {
+      "skill_id": "academic-defense-prep",
+      "canonical_path": "skills/academic-defense-prep/SKILL.md",
       "router_or_reviewer_entry": "medical-publication-routeback-reviewer",
       "capability_preserved_as": "real_named_specialty_skill",
       "default_exposure": false,

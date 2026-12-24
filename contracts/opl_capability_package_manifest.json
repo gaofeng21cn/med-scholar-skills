@@ -169,7 +169,8 @@
       "medical-registry-atlas-story-architect",
       "medical-display-regression-debugger",
       "medical-data-freeze-and-analysis-readiness-reviewer",
-      "medical-research-portfolio-memory-curator"
+      "medical-research-portfolio-memory-curator",
+      "academic-defense-prep"
     ],
     "all_skill_ids": [
       "mas-scholar-skills",
@@ -207,7 +208,8 @@
       "medical-registry-atlas-story-architect",
       "medical-display-regression-debugger",
       "medical-data-freeze-and-analysis-readiness-reviewer",
-      "medical-research-portfolio-memory-curator"
+      "medical-research-portfolio-memory-curator",
+      "academic-defense-prep"
     ],
     "core_module_ids": [
       "mas-scholar-skills.display",
@@ -495,9 +497,11 @@
       "skills/medical-table-design/references/upstream-provenance.md",
       "packs/medical-display-core/rlib/medicaldisplaycore/render_session.R",
       "packs/medical-display-core/tests/benchmark_render_batch.py",
-      "packs/medical-display-core/tests/test_render_session.R"
+      "packs/medical-display-core/tests/test_render_session.R",
+      "skills/academic-defense-prep/SKILL.md",
+      "skills/academic-defense-prep/agents/openai.yaml"
     ],
-    "digest": "sha256:85aea8263aef4f752611f5517d33757ff9a69fc08cd9f2d3bcf165c64715b15b"
+    "digest": "sha256:9d8fc46a8ccfd59c7bf76a85f2b92cda0db07d216ec95a41767e0be71ed01515"
   },
   "authority_boundary": {
     "can_write_domain_truth": false,

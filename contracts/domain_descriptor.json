@@ -95,7 +95,8 @@
       "medical-registry-atlas-story-architect",
       "medical-display-regression-debugger",
       "medical-data-freeze-and-analysis-readiness-reviewer",
-      "medical-research-portfolio-memory-curator"
+      "medical-research-portfolio-memory-curator",
+      "academic-defense-prep"
     ],
     "medical_method_specialist_policy_ref": "contracts/scholar-skills-capability-modules.json#/medical_method_specialist_pack_policy",
     "medical_method_specialist_consumption_mode": "optional_refs_only_medical_method_candidate_handoff",
@@ -139,7 +140,8 @@
       "medical-registry-atlas-story-architect",
       "medical-display-regression-debugger",
       "medical-data-freeze-and-analysis-readiness-reviewer",
-      "medical-research-portfolio-memory-curator"
+      "medical-research-portfolio-memory-curator",
+      "academic-defense-prep"
     ],
     "optional_named_specialty_skill_ids": [
       "medical-structural-biology",
@@ -162,7 +164,8 @@
       "medical-registry-atlas-story-architect",
       "medical-display-regression-debugger",
       "medical-data-freeze-and-analysis-readiness-reviewer",
-      "medical-research-portfolio-memory-curator"
+      "medical-research-portfolio-memory-curator",
+      "academic-defense-prep"
     ],
     "optional_router_skill_ids": [
       "medical-advanced-biomed-router",

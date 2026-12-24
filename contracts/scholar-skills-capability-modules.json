@@ -532,7 +532,8 @@
       "medical-registry-atlas-story-architect",
       "medical-display-regression-debugger",
       "medical-data-freeze-and-analysis-readiness-reviewer",
-      "medical-research-portfolio-memory-curator"
+      "medical-research-portfolio-memory-curator",
+      "academic-defense-prep"
     ],
     "optional_medical_method_specialist_policy_ref": "contracts/scholar-skills-capability-modules.json#/medical_method_specialist_pack_policy",
     "optional_external_router_skill_ids": [
@@ -564,7 +565,8 @@
       "medical-registry-atlas-story-architect",
       "medical-display-regression-debugger",
       "medical-data-freeze-and-analysis-readiness-reviewer",
-      "medical-research-portfolio-memory-curator"
+      "medical-research-portfolio-memory-curator",
+      "academic-defense-prep"
     ],
     "optional_router_skill_ids": [
       "medical-advanced-biomed-router",
@@ -624,7 +626,8 @@
       "medical-registry-atlas-story-architect",
       "medical-display-regression-debugger",
       "medical-data-freeze-and-analysis-readiness-reviewer",
-      "medical-research-portfolio-memory-curator"
+      "medical-research-portfolio-memory-curator",
+      "academic-defense-prep"
     ],
     "tombstone_skill_ids": [
       "opl-scholarskills"
@@ -691,7 +694,8 @@
       "medical-registry-atlas-story-architect",
       "medical-display-regression-debugger",
       "medical-data-freeze-and-analysis-readiness-reviewer",
-      "medical-research-portfolio-memory-curator"
+      "medical-research-portfolio-memory-curator",
+      "academic-defense-prep"
     ]
   },
   "capability_module_classification_policy": {
@@ -773,7 +777,8 @@
       "medical-registry-atlas-story-architect",
       "medical-display-regression-debugger",
       "medical-data-freeze-and-analysis-readiness-reviewer",
-      "medical-research-portfolio-memory-curator"
+      "medical-research-portfolio-memory-curator",
+      "academic-defense-prep"
     ],
     "optional_medical_method_specialist_policy": "optional_medical_method_router_and_named_specialist_skills_are_real_codex_skills_not_active_professional_modules_do_not_block_default_core_progress_materialized_only_for_matching_tasks",
     "optional_external_redirect_tombstone_skills": [],
@@ -815,7 +820,8 @@
       "medical-registry-atlas-story-architect",
       "medical-display-regression-debugger",
       "medical-data-freeze-and-analysis-readiness-reviewer",
-      "medical-research-portfolio-memory-curator"
+      "medical-research-portfolio-memory-curator",
+      "academic-defense-prep"
     ]
   },
   "professional_skill_quality_upgrade_policy": {
@@ -4880,6 +4886,48 @@
           "route_back_candidate",
           "owner_gate_handoff_ref"
         ]
+      },
+      {
+        "skill_id": "academic-defense-prep",
+        "canonical_path": "skills/academic-defense-prep/SKILL.md",
+        "specialist_family": "academic_defense_preparation",
+        "candidate_ref_families": [
+          "defense_storyline_ref",
+          "timed_oral_script_ref",
+          "slide_speaker_notes_ref",
+          "reviewer_qa_packet_ref",
+          "claim_source_trace_ref",
+          "owner_gate_handoff_ref"
+        ],
+        "routing_tokens": [
+          "academic_defense",
+          "dissertation_defense",
+          "oral_script",
+          "speaker_notes",
+          "defense_questions",
+          "storyline_pacing"
+        ],
+        "default_exposure": false,
+        "optional_named_specialty_only": true,
+        "blocks_core_progress_when_missing": false,
+        "authority_boundary": {
+          "can_replace_default_eight_skills": false,
+          "can_block_default_core_progress_when_missing": false,
+          "can_write_domain_truth": false,
+          "can_write_runtime_state": false,
+          "can_mutate_artifact_body": false,
+          "can_sign_owner_receipt": false,
+          "can_create_typed_blocker": false,
+          "can_claim_quality_verdict": false,
+          "can_claim_publication_readiness": false,
+          "can_claim_current_package_authority": false,
+          "can_claim_owner_closeout": false
+        },
+        "required_handoff_refs": [
+          "candidate_refs",
+          "route_back_candidate",
+          "owner_gate_handoff_ref"
+        ]
       }
     ],
     "missing_skill_policy": "missing optional router or legacy redirect skill does not block the eight core modules or MAS ordinary progress",
@@ -4968,7 +5016,8 @@
       "medical-registry-atlas-story-architect",
       "medical-display-regression-debugger",
       "medical-data-freeze-and-analysis-readiness-reviewer",
-      "medical-research-portfolio-memory-curator"
+      "medical-research-portfolio-memory-curator",
+      "academic-defense-prep"
     ],
     "no_regression_policy": "The three router/reviewer skills choose and coordinate named specialties. Retired narrow optional professional skills no longer keep SKILL.md metadata; their capabilities are preserved as covered_by modes with default_exposure=false and redirect tombstones."
   },

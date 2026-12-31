@@ -26,13 +26,13 @@ quality or export verdicts, strategy-memory writes, consumer typed blockers, and
 owner authority. Individual named specialty Skills remain task-selected, and a
 missing required dependency edge grants this package no blocker authority over
 the consumer or over unrelated Packages; the
-[operating model](../../../docs/mas-scholar-skills-operating-model.md) owns that dependency
+operating model (`docs/mas-scholar-skills-operating-model.md`) owns that dependency
 semantics.
 
 ## Active Surfaces
 
 The active professional modules, their backing skills, and the two machine
-companion modules are owned by [the capability catalog](../../../docs/capability-modules.md)
+companion modules are owned by the capability catalog (`docs/capability-modules.md`)
 and `contracts/scholar-skills-capability-modules.json`. `medical-figure-style`
 and `medical-figure-composer` are display subskills, not additional active
 modules.
@@ -49,7 +49,7 @@ under `tombstones/skills/` and are not discoverable `SKILL.md` surfaces.
 The machine companion modules are not professional Skills or Stage owners. They
 keep network, environment, filesystem, process, receipt, verdict, blocker,
 reference-truth, and domain-authority flags false; their ABIs and provider
-coverage are owned by [the capability catalog](../../../docs/capability-modules.md).
+coverage are owned by the capability catalog (`docs/capability-modules.md`).
 
 ## Owner Route
 
@@ -63,7 +63,7 @@ authority surface.
 MAS `agent/stages/` and `agent/prompts/` own stage policy, evidence thresholds,
 route-back, owner gates, and acceptance. A `medical-*` skill owns its AI-first
 playbook and candidate handoff, and the
-[operating model](../../../docs/mas-scholar-skills-operating-model.md) owns the provider
+operating model (`docs/mas-scholar-skills-operating-model.md`) owns the provider
 execution split. None of those provider outputs is paper truth. The contract
 owns ids, profile/registry bindings, ref vocabulary, false-authority flags, and
 sync policy.

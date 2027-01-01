@@ -1163,9 +1163,29 @@ def test_medical_statistical_review() -> None:
     absolute_context["clinical_assessment"]["prediction_error_rationale"] = "The protocol-specific error analysis supports the declared risk estimation scope."
     absolute_context["clinical_assessment"]["calibration_rationale"] = "The intended-use assessment accepts the linked slope 1.25, its uncertainty and curve for this research scope."
     assert validate_linked_prediction_performance_v2(absolute_context)["machine_check_status"] == "candidate_complete"
+    assert "warnings" not in validate_linked_prediction_performance_v2(absolute_context)
     assert "PREDICTION_OE_RATIO_RANGE_INVALID" in context_codes(dict(absolute_context, oe_ratio=-1.0))
+    ipa_over_one = dict(absolute_context, brier_value=0.0, null_brier_value=0.5, ipa_value=1.001953125)
+    assert "PREDICTION_IPA_RANGE_INVALID" in context_codes(ipa_over_one)
+    ipa_over_one_v1 = dict(linked_performance, brier_value=0.0, null_brier_value=0.5, ipa_value=1.001953125)
+    assert "PREDICTION_IPA_RANGE_INVALID" in {
+        item["code"] for item in validate_linked_prediction_performance(ipa_over_one_v1)["findings"]
+    }
     null_equivalent = dict(absolute_context, brier_value=0.2, null_brier_value=0.2, ipa_value=0.0)
-    assert validate_linked_prediction_performance_v2(null_equivalent)["machine_check_status"] == "candidate_complete"
+    null_equivalent_audit = validate_linked_prediction_performance_v2(null_equivalent)
+    assert null_equivalent_audit["machine_check_status"] == "candidate_complete"
+    assert any(
+        item["code"] == "IPA_NON_POSITIVE_REQUIRES_EXPLICIT_JUSTIFICATION"
+        and item["writes_authority"] is False
+        for item in null_equivalent_audit["warnings"]
+    )
+    negative_ipa = dict(absolute_context, brier_value=0.75, null_brier_value=0.5, ipa_value=-0.5)
+    negative_ipa_audit = validate_linked_prediction_performance_v2(negative_ipa)
+    assert negative_ipa_audit["machine_check_status"] == "candidate_complete"
+    assert any(
+        item["code"] == "IPA_NON_POSITIVE_REQUIRES_EXPLICIT_JUSTIFICATION"
+        for item in negative_ipa_audit["warnings"]
+    )
     absent_calibration = json.loads(json.dumps(contextual))
     for field in ("calibration_slope_ref", "calibration_intercept_ref", "oe_ratio_ref", "grouped_calibration_ref"):
         absent_calibration[field] = {"status": "not_estimable_with_reason", "reason": "insufficient data"}

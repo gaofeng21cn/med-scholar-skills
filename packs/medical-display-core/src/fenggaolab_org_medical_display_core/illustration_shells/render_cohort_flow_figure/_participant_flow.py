@@ -182,6 +182,11 @@ def _render_participant_flow(
     connector_width = max(1.0, base_connector_linewidth)
 
     content_width_pt = figure_width_pt - side_margin_pt * 2.0
+    if content_width_pt <= 0.0:
+        raise ValueError(
+            f"content_width_pt must be positive (got {content_width_pt}: "
+            f"figure_width_pt={figure_width_pt}, side_margin_pt={side_margin_pt})"
+        )
     if step_width_pt + branch_gap_pt + exclusion_width_pt > content_width_pt:
         scale = content_width_pt / (step_width_pt + branch_gap_pt + exclusion_width_pt)
         step_width_pt *= scale

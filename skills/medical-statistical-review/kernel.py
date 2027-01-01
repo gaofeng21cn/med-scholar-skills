@@ -1124,6 +1124,14 @@ def _validate_linked_prediction_performance(
         ))
     tolerance = PREDICTION_IPA_CONSISTENCY_TOLERANCE
     ipa_value = numeric_values.get("ipa_value")
+    if ipa_value is not None and ipa_value > 1.0:
+        findings.append(
+            _candidate_finding(
+                "PREDICTION_IPA_RANGE_INVALID",
+                "ipa_value",
+                "require IPA not to exceed the theoretical upper bound of 1.0",
+            )
+        )
     ipa_identity_evaluable = (
         brier_value is not None
         and null_brier_value is not None
@@ -1417,12 +1425,31 @@ def _validate_linked_prediction_performance(
             },
         }
     )
+    warnings: list[dict[str, object]] = []
+    if (
+        contextual
+        and clinical_assessment.get("prediction_error_status") == "adequate"
+        and (
+            (brier_value is not None and null_brier_value is not None and brier_value >= null_brier_value)
+            or (ipa_value is not None and ipa_value <= 0.0)
+        )
+    ):
+        warnings.append(
+            {
+                "code": "IPA_NON_POSITIVE_REQUIRES_EXPLICIT_JUSTIFICATION",
+                "field": "ipa_value",
+                "severity": "warning",
+                "message": "prediction_error_status is adequate while Brier >= null Brier or IPA <= 0; verify explicit study-bound rationale in consuming_domain_owner review",
+                "writes_authority": False,
+            }
+        )
     return _candidate_audit_result(
         "linked_prediction_performance_ref",
         findings,
         performance_boundary=boundary,
         limiting_evidence_count=len(limiting),
         ipa_consistency_tolerance=PREDICTION_IPA_CONSISTENCY_TOLERANCE,
+        **({"warnings": warnings} if warnings else {}),
         **policy,
     )
 

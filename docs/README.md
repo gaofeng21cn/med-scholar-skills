@@ -20,6 +20,7 @@ is, how a consumer depends on it, and how its layers hand off.
 | Remaining evidence gaps | [Active gaps](./active/mas-scholar-skills-ideal-state-gap-plan.md) |
 | Display quality floor, gallery review package and maintenance | [Display gallery](./gallery/display-gallery.md) |
 | Medical Display pack source, renderer and fixtures | [Pack README](../packs/medical-display-core/README.md) |
+| 3-layer read-only scientific images and 0-token `geometry_audit.v1` SSOT | [Scientific display container & geometry audit](./scientific-display-container-and-geometry-audit-ssot.md) |
 
 ## Verification
 

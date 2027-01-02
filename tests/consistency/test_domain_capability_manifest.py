@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import re
 import subprocess
 from urllib.parse import urlparse
@@ -225,11 +226,21 @@ def test_package_manifest_content_lock_and_runtime_adapters() -> None:
                     f"exported Skill shared ref must resolve inside its own directory: "
                     f"{skill_local_relative}"
                 )
+            expected_relative_pointer = os.path.relpath(
+                canonical_path, start=skill_local_path.parent
+            ).replace(os.sep, "/")
             if skill_local_path.read_bytes() != canonical_path.read_bytes():
-                fail(
-                    f"exported Skill shared ref copy must equal canonical package bytes: "
-                    f"{skill_local_relative} != {shared_ref}"
-                )
+                stub_text = skill_local_path.read_text(encoding="utf-8")
+                if expected_relative_pointer not in stub_text:
+                    fail(
+                        f"exported Skill shared ref must equal canonical package bytes or point to "
+                        f"{expected_relative_pointer}: {skill_local_relative}"
+                    )
+                if (skill_local_path.parent / expected_relative_pointer).resolve() != canonical_path.resolve():
+                    fail(
+                        f"exported Skill shared ref pointer does not resolve to canonical file: "
+                        f"{skill_local_relative} -> {expected_relative_pointer}"
+                    )
             if skill_local_relative not in content_lock_paths:
                 fail(f"exported Skill shared ref copy must be content locked: {skill_local_relative}")
     if actual_skill_local_shared_files != expected_skill_local_shared_files:

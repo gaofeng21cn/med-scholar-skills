@@ -501,7 +501,7 @@
       "skills/academic-defense-prep/SKILL.md",
       "skills/academic-defense-prep/agents/openai.yaml"
     ],
-    "digest": "sha256:2939d308bbf2135126f6001ae32b8f49747b0d3a472e9ebb1bb40cd703a8dd5b"
+    "digest": "sha256:46fa570e4b6b3dea09bf5f5415e9310b61b6292b38877d092a37fa5fe0b54540"
   },
   "authority_boundary": {
     "can_write_domain_truth": false,

@@ -2,8 +2,8 @@
 
 Owner: `One Person Lab`
 Purpose: `scientific_display_container_and_geometry_audit_ssot`
-State: `target_architecture_ssot`（规范已冻结；基线为现有 `renderer_dependency_profile.json`、`build_layout_sidecar()` 与 `live_regression.py`）
-Machine boundary: 当前可执行真相归 `packs/medical-display-core/renderer_dependency_profile.json`、`packs/medical-display-core/rlib/medicaldisplaycore/evidence_renderer/layouts.R` 与 `packs/medical-display-core/src/fenggaolab_org_medical_display_core/live_regression.py`。镜像规范与几何审计器均严格保持 `authority = false`、`publication_ready = false`、`can_create_typed_blocker = false`，不写领域真理、owner receipt 或 typed blocker。
+State: `stage2_baseline_landed`（Stage 1 PR `#34` / `265c126` 冻结 SSOT、Stage 2 PR `#35` / `2552e60` 落地 `geometry_audit.py` 纯标准库 `geometry_audit.v1` 与 3 份 `docker/opl-sci-*.Dockerfile`，并完成 `opl-sci-core.Dockerfile` Debian 12 Bookworm `libtiff6` 修复；OCI 双架构镜像构建推送与 `render` 实测见 §4 下一阶段计划）
+Machine boundary: 当前可执行真相归 `packs/medical-display-core/renderer_dependency_profile.json`、`packs/medical-display-core/rlib/medicaldisplaycore/evidence_renderer/layouts.R`、`packs/medical-display-core/src/fenggaolab_org_medical_display_core/live_regression.py`、`packs/medical-display-core/src/fenggaolab_org_medical_display_core/geometry_audit.py` 与 `docker/opl-sci-{core,biomed,slides}.Dockerfile`。镜像规范与几何审计器均严格保持 `authority = false`、`publication_ready = false`、`can_create_typed_blocker = false`，不写领域真理、owner receipt 或 typed blocker。
 
 本文定义 `OPL Scientific Computer`（`opl.scientific_computer.v1`，见 `one-person-lab/docs/specs/scientific-agent-computer.md`）在展示层的两大核心标准：
 1. **3 层双架构（`linux/arm64` / `linux/amd64`）只读科学镜像规范**；
@@ -11,13 +11,16 @@ Machine boundary: 当前可执行真相归 `packs/medical-display-core/renderer_
 
 ## 已落地 vs 目标态
 
-| 能力面 | 状态 | 对应仓库位置 |
+| 能力面 | 状态 | 对应仓库位置 / 落地依据 |
 | --- | --- | --- |
 | R/ggplot2 依赖 Profile（10 个具名 Profile） | 已落地（基线） | `packs/medical-display-core/renderer_dependency_profile.json` |
 | Layout Sidecar 输出与结构检查 | 已落地（基线） | `evidence_renderer/layouts.R`（`build_layout_sidecar()`）与 `live_regression.py`（`_inspect_layout()`） |
 | 72 dpi 渲染页空白页检测与 SVG 元素检查 | 已落地（基线） | `live_regression.py`（`72_dpi_full_page_rgb_uniformity`、`_inspect_svg()`） |
-| 3 层 OCI 双架构只读科学镜像构建清单 | 目标态 | 对齐本文 §1，供 `opl-fleet run --isolation sandbox --network none --profile <id>` 消费 |
-| `geometry_audit.v1` 完整碰撞/裁切/字号/崩溃审计与修复建议 | 目标态 | 对齐本文 §2，供 MAS / SlideForge / BookForge Display 闭环消费 |
+| 3 层 OCI 只读科学镜像 Dockerfile 清单（含 Bookworm `libtiff6` 修复） | 已落地（PR `#35` / `2552e60` + 收尾修复） | `docker/opl-sci-{core,biomed,slides}.Dockerfile`、`tests/test_geometry_audit.py` |
+| `geometry_audit.v1` 纯标准库碰撞/裁切/字号/空白崩溃审计器与回归测试 | 已落地（PR `#35` / `2552e60`） | `packs/medical-display-core/src/fenggaolab_org_medical_display_core/geometry_audit.py`、`tests/test_geometry_audit.py` |
+| `opl-sci-{core,biomed,slides}` 双架构（`linux/amd64` + `linux/arm64`）`docker buildx` 构建推送与 digest 锁定 | 待落地（下一阶段） | 见 §4；供 `opl-fleet run --isolation sandbox --network none --profile <id>` 与 `profile_sha256` Early Cutoff 消费 |
+| 镜像内 PyMuPDF 72dpi PDF 光栅化与 `fontconfig` 精确文本 bbox 度量增强 | 待落地（下一阶段） | 见 §4；当前 `geometry_audit.py` 保持纯标准库零依赖，SVG 回退标注 `bbox_source: "svg_fallback"` |
+| 真实渲染依赖 / 容器环境 `scripts/verify.sh render` 实测 | 待落地（下一阶段） | 见 §4 与 [Active gaps](./active/mas-scholar-skills-ideal-state-gap-plan.md) |
 
 ## 1. 三层双架构只读科学镜像规范
 
@@ -181,4 +184,14 @@ Machine boundary: 当前可执行真相归 `packs/medical-display-core/renderer_
 
 - **上游执行底座**：`one-person-lab/docs/specs/scientific-agent-computer.md`（`opl.scientific_computer.v1`）与 `opl-flow/docs/fleet-sandbox-and-gateway-ssot.md`（`opl-fleet run --isolation sandbox --network none --profile <id>`）。
 - **消费方回执**：`med-autoscience/docs/runtime/scientific_computer_execution_ssot.md` 将 `geometry_audit.v1` 摘要写入 `execution.receipt.json` 的 `geometry_audit` 字段；`status: "fail"` 时仅重跑 Display 阶段（Early Cutoff 保留 `analysis_cache_hit: true`）。
-- **本仓边界**：[No-Authority Boundary](./no-authority-boundary.md) 与 [Medical Display Pack README](../packs/medical-display-core/README.md)。
+- **本仓边界**：[No-Authority Boundary](./no-authority-boundary.md)、[Medical Display Pack README](../packs/medical-display-core/README.md) 与 [Active gaps](./active/mas-scholar-skills-ideal-state-gap-plan.md)。
+
+## 4. 下一阶段计划
+
+1. **`opl-sci-{core,biomed,slides}` 双架构 OCI 镜像构建、推送与 digest 锁定**：
+   - 使用 `docker buildx build --platform linux/amd64,linux/arm64` 依次构建 Layer 1 `opl-sci-core`（基于 `python:3.12-slim-bookworm` + `libtiff6` + `fonts-noto-cjk` + `fc-cache` + `geometry_audit.py`）、Layer 2 `opl-sci-biomed`（完整 10 个 R Profile）与 Layer 3 `opl-sci-slides`；
+   - 推送至目标 OCI registry 并锁定不可变 `sha256` manifest digest，作为 `opl.scientific_computer.v1` Early Cutoff 缓存键中的 `profile_sha256`，供 `opl-flow`（`opl-fleet run --isolation sandbox --network none --profile <id>`）与 `med-autoscience` Display 阶段消费。
+2. **镜像内 PyMuPDF 72dpi 光栅化与 `fontconfig` 精确 bbox 增强**：
+   - 在保持当前纯标准库 `geometry_audit.py` 作为零依赖可移植内核（无外部包时自动回退并标注 `bbox_source: "svg_fallback"`）的基础上，利用 `opl-sci-core` 镜像内置 `pymupdf`（72 dpi PDF 页面光栅化供 `blank_or_monochrome_collapse` 逐页扫描）与 `fontconfig` / 字体度量接口实现 `bbox_source: "svg_fontconfig"` 精确文本包围盒计算。
+3. **`scripts/verify.sh render` 与跨仓真实渲染联调验收**：
+   - 在具备完整 R/Bioconductor/字体依赖或 `opl-sci-biomed` 容器的环境中执行 `scripts/verify.sh render`（以及 `scripts/verify.sh full`），验证 10 个专业 Profile、画廊回归与 `geometry_audit.v1` 输出一致性，并与上游/消费方完成真实研究队列 Display 闭环实测（详见 [Active gaps](./active/mas-scholar-skills-ideal-state-gap-plan.md)）。

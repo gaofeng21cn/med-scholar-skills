@@ -159,6 +159,8 @@ def test_dockerfiles_bind_all_profiles_and_offline_policy() -> None:
     assert "OPL_PACKAGE_INSTALL_DURING_RENDER_ALLOWED=false" in core
     assert "fonts-noto-cjk" in core
     assert "fc-cache" in core
+    assert "libtiff5" not in core
+    assert "libtiff6" in core
 
     profiles = json.loads(PROFILE_PATH.read_text(encoding="utf-8"))["profiles"]
     for entry in profiles:

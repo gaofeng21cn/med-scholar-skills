@@ -37,7 +37,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       libharfbuzz0b \
       libpng16-16 \
       libssl-dev \
-      libtiff5 \
+      libtiff6 \
       libxml2-dev \
       fontconfig \
       fonts-liberation \

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import subprocess
@@ -303,6 +304,125 @@ def validate_against_schema(
     ]
 
 
+def is_non_bool_int(
+    value: object,
+    *,
+    min_value: int | None = None,
+    max_value: int | None = None,
+) -> bool:
+    """Return True when value is a strict int (excluding bool) within optional bounds."""
+    if isinstance(value, bool) or not isinstance(value, int):
+        return False
+    if min_value is not None and value < min_value:
+        return False
+    if max_value is not None and value > max_value:
+        return False
+    return True
+
+
+def is_non_str_sequence(value: object) -> bool:
+    """Return True for list/tuple/Sequence values excluding str, bytes, and bytearray."""
+    return isinstance(value, Sequence) and not isinstance(
+        value, (str, bytes, bytearray)
+    )
+
+
+def canonical_json_bytes(value: object) -> bytes:
+    """Serialize value deterministically as sorted ASCII compact JSON UTF-8 bytes."""
+    return json.dumps(
+        value, ensure_ascii=True, separators=(",", ":"), sort_keys=True
+    ).encode("utf-8")
+
+
+def canonical_json_sha256(value: object, *, prefixed: bool = False) -> str:
+    """Return SHA-256 hex digest (optionally sha256:-prefixed) of canonical JSON bytes."""
+    digest = hashlib.sha256(canonical_json_bytes(value)).hexdigest()
+    return f"sha256:{digest}" if prefixed else digest
+
+
+def sha256_file(path: Path) -> str:
+    """Return lowercase SHA-256 hex digest of a file streamed in 1 MiB chunks."""
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def make_finding(
+    code: str,
+    *,
+    writes_authority: bool = False,
+    omit_none: bool = False,
+    **details: object,
+) -> dict[str, Any]:
+    """Build a standard non-authoritative refs-only finding/violation mapping."""
+    finding: dict[str, Any] = {"code": code}
+    for key, value in details.items():
+        if omit_none and value is None:
+            continue
+        finding[key] = value
+    finding["writes_authority"] = writes_authority
+    return finding
+
+
+def validate_exact_ref_or_disposition_finding(
+    value: object,
+    field: str,
+    findings: list[dict[str, object]],
+    *,
+    code: str,
+    allowed_dispositions: Sequence[str],
+    require_disposition: bool = False,
+    action: str = "bind kind/ref/size_bytes/sha256 evidence or an allowed explicit disposition",
+    severity: str | None = None,
+) -> None:
+    """Append a finding when value is neither an exact ref nor an allowed disposition."""
+    if not is_exact_ref_or_disposition(
+        value,
+        allowed_dispositions=allowed_dispositions,
+        require_disposition=require_disposition,
+        normalize_case=True,
+    ):
+        extras: dict[str, object] = {"field": field}
+        if severity is not None:
+            extras["severity"] = severity
+        extras["action"] = action
+        findings.append(make_finding(code, **extras))
+
+
+def build_candidate_audit_result(
+    surface_kind: str,
+    findings: Sequence[Mapping[str, object]],
+    *,
+    route: str,
+    reason: str | None = None,
+    **details: object,
+) -> dict[str, Any]:
+    """Build the canonical refs-only candidate audit envelope with sorted findings."""
+    ordered_findings = sorted(
+        (dict(item) for item in findings),
+        key=lambda item: (str(item.get("code")), str(item.get("field"))),
+    )
+    complete = not ordered_findings
+    return {
+        "surface_kind": surface_kind,
+        "machine_check_status": (
+            "candidate_complete" if complete else "route_back_required"
+        ),
+        "findings": ordered_findings,
+        **details,
+        "route_back_candidate": None
+        if complete
+        else {
+            "route": route,
+            "reason": reason or f"{surface_kind}_requires_repair",
+            "authority": False,
+        },
+        "authority": False,
+    }
+
+
 def ensure_repo_root(kernel_file: str | Path) -> Path:
     """Ensure the repository root (two levels above skills/<id>/kernel.py) is on sys.path."""
     root = Path(kernel_file).resolve().parents[2]
@@ -370,12 +490,18 @@ __all__ = [
     "TypeAdapter",
     "UnitIntervalFloat",
     "ValidationError",
+    "build_candidate_audit_result",
+    "canonical_json_bytes",
+    "canonical_json_sha256",
     "delegate_self_check",
     "ensure_repo_root",
     "is_exact_ref",
     "is_exact_ref_or_disposition",
+    "is_non_bool_int",
     "is_non_empty_str",
+    "is_non_str_sequence",
     "is_sha256_digest",
+    "make_finding",
     "normalize_sha256_digest",
     "parse_disposition",
     "parse_exact_ref",
@@ -383,6 +509,8 @@ __all__ = [
     "parse_non_empty_str_list",
     "parse_non_negative_exact_ref",
     "parse_number_sequence",
+    "sha256_file",
     "validate_against_schema",
+    "validate_exact_ref_or_disposition_finding",
     "validate_strict_model",
 ]

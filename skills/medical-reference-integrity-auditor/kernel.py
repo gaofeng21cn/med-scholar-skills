@@ -20,8 +20,9 @@ from runtime.kernel_validation import (  # noqa: E402
     StrictKernelModel,
     StrippedNonEmptyStr,
     ValidationError,
-    is_exact_ref_or_disposition,
+    make_finding,
     parse_exact_ref,
+    validate_exact_ref_or_disposition_finding,
 )
 
 
@@ -781,12 +782,7 @@ def _normalize_citation_key(value: object) -> str:
 
 
 def _coverage_finding(code: str, field: str, action: str) -> dict[str, object]:
-    return {
-        "code": code,
-        "field": field,
-        "action": action,
-        "writes_authority": False,
-    }
+    return make_finding(code, field=field, action=action)
 
 
 def _validate_reference_evidence_ref(
@@ -797,19 +793,14 @@ def _validate_reference_evidence_ref(
     allowed_dispositions: Sequence[str],
     require_disposition: bool = False,
 ) -> None:
-    if not is_exact_ref_or_disposition(
+    validate_exact_ref_or_disposition_finding(
         value,
+        field,
+        findings,
+        code="REFERENCE_EVIDENCE_EXACT_REF_INVALID",
         allowed_dispositions=allowed_dispositions,
         require_disposition=require_disposition,
-        normalize_case=True,
-    ):
-        findings.append(
-            _coverage_finding(
-                "REFERENCE_EVIDENCE_EXACT_REF_INVALID",
-                field,
-                "bind kind/ref/size_bytes/sha256 evidence or an allowed explicit disposition",
-            )
-        )
+    )
 
 
 def _active_inventory_exact_ref(

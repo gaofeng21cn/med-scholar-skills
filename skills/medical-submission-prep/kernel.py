@@ -8,10 +8,21 @@ from __future__ import annotations
 
 import json
 import re
+import sys
 from collections import defaultdict
 from datetime import date
 from pathlib import Path
 from typing import Any, Mapping, Sequence
+
+_REPO_ROOT = str(Path(__file__).resolve().parents[2])
+if _REPO_ROOT not in sys.path:
+    sys.path.insert(0, _REPO_ROOT)
+
+from runtime.kernel_validation import (  # noqa: E402
+    is_exact_ref,
+    is_non_str_sequence,
+    make_finding,
+)
 
 
 BASE_REQUIRED_DOCS = (
@@ -68,7 +79,6 @@ PUBLICATION_LAYOUT_CATALOG_REF = (
 PUBLICATION_LAYOUT_CATALOG_PATH = (
     Path(__file__).resolve().parents[2] / PUBLICATION_LAYOUT_CATALOG_REF
 )
-SUBMISSION_EXACT_REF_FIELDS = frozenset({"kind", "ref", "size_bytes", "sha256"})
 
 
 def submission_manifest_schema() -> dict[str, Any]:
@@ -574,12 +584,7 @@ def validate_submission_figure_numbering_binding(
                     )
                 )
     invariants_value = audit.get("figure_surface_invariants") if isinstance(audit, Mapping) else None
-    invariants = (
-        list(invariants_value)
-        if isinstance(invariants_value, Sequence)
-        and not isinstance(invariants_value, (str, bytes, bytearray))
-        else []
-    )
+    invariants = list(invariants_value) if is_non_str_sequence(invariants_value) else []
     coverage: dict[str, set[str]] = defaultdict(set)
     if not invariants:
         findings.append(
@@ -665,26 +670,11 @@ def validate_submission_figure_numbering_binding(
 
 
 def _submission_exact_ref_valid(value: object) -> bool:
-    if not isinstance(value, Mapping) or set(value) != SUBMISSION_EXACT_REF_FIELDS:
-        return False
-    size_bytes = value.get("size_bytes")
-    return bool(
-        str(value.get("kind") or "").strip()
-        and str(value.get("ref") or "").strip()
-        and not isinstance(size_bytes, bool)
-        and isinstance(size_bytes, int)
-        and size_bytes > 0
-        and re.fullmatch(r"sha256:[0-9a-f]{64}", str(value.get("sha256") or ""))
-    )
+    return is_exact_ref(value)
 
 
 def _package_role_finding(code: str, path: str, action: str) -> dict[str, object]:
-    return {
-        "code": code,
-        "file": path,
-        "action": action,
-        "writes_authority": False,
-    }
+    return make_finding(code, file=path, action=action)
 
 
 def _file_kind(item: object) -> str:

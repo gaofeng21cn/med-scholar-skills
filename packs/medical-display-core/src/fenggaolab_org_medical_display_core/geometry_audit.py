@@ -1,6 +1,12 @@
 """Zero-token deterministic SVG / R grid layout geometry auditor (`geometry_audit.v1`).
 
-Pure Python standard library implementation (no Pillow/PyMuPDF/LLM required).
+Pure Python standard library core (no Pillow/PyMuPDF/LLM required).
+When optional runtime backends are available:
+- `PIL.ImageFont` + `fc-match` enable real fontconfig SVG text bbox measurement
+  (`bbox_source: "svg_fontconfig"`), falling back to `"svg_fallback"` otherwise.
+- `fitz` (PyMuPDF) rasterizes `pdf_ref` / `--pdf` pages at 72 dpi to populate
+  `confirmed_blank_pages` and detect `blank_or_monochrome_collapse`.
+
 Reports execution diagnostics only: always sets `authority=False`,
 `publication_ready=False`, and `can_create_typed_blocker=False`.
 """
@@ -13,7 +19,9 @@ import json
 import math
 from pathlib import Path
 import re
+import shutil
 import struct
+import subprocess
 import sys
 from typing import Any, Mapping, Sequence
 import xml.etree.ElementTree as ET
@@ -188,6 +196,15 @@ def _length_to_pt(value: str | None, *, default_unit: str = "px") -> float | Non
     return num * _UNIT_TO_PT[unit]
 
 
+def _has_cjk(text: str) -> bool:
+    return any(
+        (0x2E80 <= ord(ch) <= 0x9FFF)
+        or (0xAC00 <= ord(ch) <= 0xD7AF)
+        or (0xFF00 <= ord(ch) <= 0xFFEF)
+        for ch in text
+    )
+
+
 def _estimate_text_width_user(text: str, font_size_user: float) -> float:
     total = 0.0
     for ch in text:
@@ -205,6 +222,126 @@ def _estimate_text_width_user(text: str, font_size_user: float) -> float:
         else:
             total += 0.56
     return max(font_size_user * 0.4, total * font_size_user)
+
+
+_FONT_REF_PX = 64.0
+_FONT_PATH_CACHE: dict[tuple[str, str, str, bool], str | None] = {}
+_PIL_FONT_CACHE: dict[str, Any] = {}
+
+
+def _load_optional_pil_imagefont() -> Any | None:
+    try:
+        from PIL import ImageFont  # type: ignore[import-not-found]
+    except Exception:
+        return None
+    return ImageFont
+
+
+def _load_optional_fitz() -> Any | None:
+    try:
+        import fitz  # type: ignore[import-not-found]
+    except Exception:
+        return None
+    return fitz
+
+
+def _normalize_font_family(raw_family: str | None) -> str:
+    if not raw_family:
+        return "sans-serif"
+    for item in raw_family.split(","):
+        cleaned = item.strip().strip("'\"")
+        if cleaned:
+            return cleaned
+    return "sans-serif"
+
+
+def _resolve_fontconfig_path(
+    family: str,
+    font_weight: str,
+    font_style: str,
+    *,
+    cjk: bool,
+) -> str | None:
+    fc_match = shutil.which("fc-match")
+    if not fc_match:
+        return None
+    key = (family.lower(), font_weight.lower(), font_style.lower(), cjk)
+    if key in _FONT_PATH_CACHE:
+        return _FONT_PATH_CACHE[key]
+    pattern = family
+    if cjk and "cjk" not in pattern.lower() and "noto" not in pattern.lower() and "han" not in pattern.lower():
+        pattern = f"{pattern}:lang=zh-cn"
+    if font_weight.lower() in {"bold", "700", "800", "900"}:
+        pattern = f"{pattern}:weight=bold"
+    if font_style.lower() in {"italic", "oblique"}:
+        pattern = f"{pattern}:slant=italic"
+    resolved: str | None = None
+    try:
+        proc = subprocess.run(
+            [fc_match, "-f", "%{file}\n", pattern],
+            capture_output=True,
+            text=True,
+            timeout=3,
+            check=False,
+        )
+        candidate = (proc.stdout or "").strip().splitlines()
+        if proc.returncode == 0 and candidate:
+            path_str = candidate[0].strip()
+            if path_str and Path(path_str).is_file():
+                resolved = path_str
+    except Exception:
+        resolved = None
+    _FONT_PATH_CACHE[key] = resolved
+    return resolved
+
+
+def _measure_text_metrics_user(
+    text: str,
+    fs_user: float,
+    *,
+    font_family: str | None,
+    font_weight: str | None,
+    font_style: str | None,
+    pil_imagefont: Any | None,
+) -> tuple[float, float, float, str]:
+    """Return `(width_user, top_offset_user, bottom_offset_user, bbox_source)`.
+
+    `top_offset_user` is relative to baseline (typically negative ascent),
+    and `bottom_offset_user` is positive descent.
+    """
+    if pil_imagefont is not None:
+        family = _normalize_font_family(font_family)
+        font_path = _resolve_fontconfig_path(
+            family,
+            font_weight or "normal",
+            font_style or "normal",
+            cjk=_has_cjk(text),
+        )
+        if font_path:
+            font = _PIL_FONT_CACHE.get(font_path)
+            if font is None and font_path not in _PIL_FONT_CACHE:
+                try:
+                    font = pil_imagefont.truetype(font_path, size=int(_FONT_REF_PX))
+                except Exception:
+                    font = False
+                _PIL_FONT_CACHE[font_path] = font
+            if font:
+                scale = fs_user / _FONT_REF_PX
+                try:
+                    bbox = font.getbbox(text, anchor="ls")
+                    width = max(fs_user * 0.4, (float(bbox[2]) - float(bbox[0])) * scale)
+                    top = float(bbox[1]) * scale
+                    bottom = float(bbox[3]) * scale
+                    if bottom <= top:
+                        top, bottom = -0.8 * fs_user, 0.25 * fs_user
+                    return width, top, bottom, "svg_fontconfig"
+                except Exception:
+                    try:
+                        width = max(fs_user * 0.4, float(font.getlength(text)) * scale)
+                        return width, -0.8 * fs_user, 0.25 * fs_user, "svg_fontconfig"
+                    except Exception:
+                        pass
+    return _estimate_text_width_user(text, fs_user), -0.8 * fs_user, 0.25 * fs_user, "svg_fallback"
 
 
 def _intersection_area(a: Box, b: Box) -> float:
@@ -330,8 +467,11 @@ def _decode_png_rgb_samples(png_bytes: bytes) -> tuple[int, int, list[tuple[int,
     return width, height, samples
 
 
-def _analyze_png(png_path: Path) -> dict[str, Any]:
-    width, height, samples = _decode_png_rgb_samples(png_path.read_bytes())
+def _analyze_rgb_samples(
+    width: int,
+    height: int,
+    samples: list[tuple[int, int, int]],
+) -> dict[str, Any]:
     if not samples:
         return {
             "width_px": width,
@@ -339,11 +479,26 @@ def _analyze_png(png_path: Path) -> dict[str, Any]:
             "unique_colors": 0,
             "non_bg_ratio": 0.0,
             "luminance_std": 0.0,
+            "uniform_channels": True,
         }
-    # Determine background color from sampled modal corner/border tone (fallback: mode).
     counts: dict[tuple[int, int, int], int] = {}
+    r_min = g_min = b_min = 255
+    r_max = g_max = b_max = 0
     for px in samples:
         counts[px] = counts.get(px, 0) + 1
+        r, g, b = px
+        if r < r_min:
+            r_min = r
+        if r > r_max:
+            r_max = r
+        if g < g_min:
+            g_min = g
+        if g > g_max:
+            g_max = g
+        if b < b_min:
+            b_min = b
+        if b > b_max:
+            b_max = b
     bg = max(counts, key=counts.get)  # type: ignore[arg-type]
     non_bg = sum(
         1
@@ -359,13 +514,98 @@ def _analyze_png(png_path: Path) -> dict[str, Any]:
         "unique_colors": len(counts),
         "non_bg_ratio": round(non_bg / len(samples), 6),
         "luminance_std": round(math.sqrt(var_lum), 4),
+        "uniform_channels": (r_min == r_max and g_min == g_max and b_min == b_max),
     }
+
+
+def _analyze_png(png_path: Path) -> dict[str, Any]:
+    width, height, samples = _decode_png_rgb_samples(png_path.read_bytes())
+    return _analyze_rgb_samples(width, height, samples)
+
+
+def _analyze_pdf_pages_pymupdf(pdf_path: Path, fitz_module: Any) -> dict[str, Any]:
+    """Rasterize every PDF page at 72 dpi via PyMuPDF and scan for blank/monochrome pages."""
+    doc = fitz_module.open(str(pdf_path))
+    try:
+        if getattr(doc, "needs_pass", False):
+            raise ValueError("PDF requires a password before visual inspection")
+        page_count = int(doc.page_count)
+        if page_count < 1:
+            raise ValueError("PDF contains no pages")
+        page_stats: list[dict[str, Any]] = []
+        confirmed_blank_pages: list[int] = []
+        for page_index in range(page_count):
+            page = doc.load_page(page_index)
+            pixmap = page.get_pixmap(
+                matrix=fitz_module.Matrix(1.0, 1.0),
+                colorspace=fitz_module.csRGB,
+                alpha=False,
+            )
+            width = int(pixmap.width)
+            height = int(pixmap.height)
+            n_chan = int(pixmap.n)
+            raw = memoryview(pixmap.samples)
+            if not raw or width <= 0 or height <= 0 or n_chan < 3:
+                raise ValueError(f"PDF page {page_index + 1} rendered no RGB pixels")
+            step_y = max(1, height // 128)
+            step_x = max(1, width // 128)
+            row_stride = int(getattr(pixmap, "stride", width * n_chan))
+            samples: list[tuple[int, int, int]] = []
+            for y in range(0, height, step_y):
+                row_off = y * row_stride
+                for x in range(0, width, step_x):
+                    base = row_off + x * n_chan
+                    samples.append((int(raw[base]), int(raw[base + 1]), int(raw[base + 2])))
+            stats = _analyze_rgb_samples(width, height, samples)
+            stats["page_number"] = page_index + 1
+            stats["width_pt"] = round(float(page.rect.width), 2)
+            stats["height_pt"] = round(float(page.rect.height), 2)
+            is_blank = (
+                bool(stats["uniform_channels"])
+                or int(stats["unique_colors"]) <= 1
+                or float(stats["non_bg_ratio"]) < 0.002
+                or float(stats["luminance_std"]) < 1.0
+            )
+            stats["is_blank"] = is_blank
+            if is_blank:
+                confirmed_blank_pages.append(page_index + 1)
+            page_stats.append(stats)
+        return {
+            "page_count": page_count,
+            "confirmed_blank_pages": confirmed_blank_pages,
+            "pages": page_stats,
+            "pdf_raster_backend": "pymupdf_72dpi",
+        }
+    finally:
+        doc.close()
+
+
+def _resolve_pdf_path(
+    pdf_path: Path | None,
+    pdf_ref: str | None,
+    sibling_paths: Sequence[Path | None],
+) -> Path | None:
+    if pdf_path is not None and pdf_path.is_file():
+        return pdf_path
+    if not pdf_ref:
+        return None
+    ref_candidate = Path(pdf_ref)
+    if ref_candidate.is_file():
+        return ref_candidate
+    if not ref_candidate.is_absolute():
+        for sib in sibling_paths:
+            if sib is not None:
+                cand = sib.parent / ref_candidate
+                if cand.is_file():
+                    return cand
+    return None
 
 
 def _parse_svg_document(svg_text: str) -> tuple[float, float, str, list[Box], list[Box], int]:
     """Parse SVG XML safely (no DOCTYPE/ENTITY) and extract text boxes & clip info."""
     if _FORBIDDEN_XML_DECL_RE.search(svg_text):
         raise ValueError("Forbidden XML DOCTYPE/ENTITY declaration in SVG")
+    pil_imagefont = _load_optional_pil_imagefont()
     root = ET.fromstring(svg_text)
 
     viewbox_raw = (root.get("viewBox") or "").strip()
@@ -432,7 +672,7 @@ def _parse_svg_document(svg_text: str) -> tuple[float, float, str, list[Box], li
 
         next_ctm = _mul_affine(ctm, _parse_transform(elem.get("transform")))
         next_inherited = dict(inherited)
-        for key in ("font-size", "text-anchor", "data-role", "class"):
+        for key in ("font-size", "font-family", "font-weight", "font-style", "text-anchor", "data-role", "class"):
             val = style.get(key) if key in style else elem.get(key)
             if val is not None:
                 next_inherited[key] = val
@@ -491,7 +731,14 @@ def _parse_svg_document(svg_text: str) -> tuple[float, float, str, list[Box], li
                 y_nums = _NUM_RE.findall(elem.get("y") or "0")
                 tx = float(x_nums[0]) if x_nums else 0.0
                 ty = float(y_nums[0]) if y_nums else 0.0
-                tw = _estimate_text_width_user(content, fs_user)
+                tw, top_off, bot_off, box_source = _measure_text_metrics_user(
+                    content,
+                    fs_user,
+                    font_family=next_inherited.get("font-family"),
+                    font_weight=next_inherited.get("font-weight"),
+                    font_style=next_inherited.get("font-style"),
+                    pil_imagefont=pil_imagefont,
+                )
                 anchor = (next_inherited.get("text-anchor") or "start").lower()
                 if anchor == "middle":
                     ux0, ux1 = tx - tw / 2.0, tx + tw / 2.0
@@ -499,7 +746,7 @@ def _parse_svg_document(svg_text: str) -> tuple[float, float, str, list[Box], li
                     ux0, ux1 = tx - tw, tx
                 else:
                     ux0, ux1 = tx, tx + tw
-                uy0, uy1 = ty - 0.8 * fs_user, ty + 0.25 * fs_user
+                uy0, uy1 = ty + top_off, ty + bot_off
 
                 corners = [
                     _apply_affine(next_ctm, ux0, uy0),
@@ -516,7 +763,7 @@ def _parse_svg_document(svg_text: str) -> tuple[float, float, str, list[Box], li
                     y0=min(p[1] for p in corners),
                     x1=max(p[0] for p in corners),
                     y1=max(p[1] for p in corners),
-                    bbox_source="svg_fallback",
+                    bbox_source=box_source,
                     font_size_pt=round(fs_pt_eff, 3),
                     text=content,
                     is_tick_or_data_label=is_tick_or_lbl,
@@ -679,11 +926,12 @@ def audit_geometry(
     svg_path: Path | None = None,
     sidecar_path: Path | None = None,
     png_path: Path | None = None,
+    pdf_path: Path | None = None,
     pdf_ref: str | None = None,
     max_auto_repair_rounds: int = 2,
     round_index: int = 0,
 ) -> dict[str, Any]:
-    """Run deterministic 0-token geometry audit across SVG, layout sidecar, and/or PNG."""
+    """Run deterministic 0-token geometry audit across SVG, layout sidecar, PNG, and/or PDF."""
     width_pt = DEFAULT_WIDTH_IN * PT_PER_IN
     height_pt = DEFAULT_HEIGHT_IN * PT_PER_IN
     size_source = "default_7.2x5.0in"
@@ -868,10 +1116,46 @@ def audit_geometry(
             f"Effective rendered font size {box.font_size_pt:.2f} pt is below the 6.0 pt floor.",
         ))
 
-    # 4. Blank / monochrome collapse detection.
+    # 4. Blank / monochrome collapse detection (PNG and/or 72 dpi PyMuPDF PDF scan).
     non_bg_ratio: float | None = None
     lum_std: float | None = None
     unique_colors: int | None = None
+    confirmed_blank_pages: list[int] = []
+    pdf_page_count: int | None = None
+    pdf_raster_backend: str | None = None
+
+    resolved_pdf = _resolve_pdf_path(pdf_path, pdf_ref, (svg_path, png_path, sidecar_path))
+    fitz_module = _load_optional_fitz() if resolved_pdf is not None else None
+    pdf_scan: dict[str, Any] | None = None
+    if resolved_pdf is not None and fitz_module is not None:
+        pdf_scan = _analyze_pdf_pages_pymupdf(resolved_pdf, fitz_module)
+        pdf_page_count = int(pdf_scan["page_count"])
+        pdf_raster_backend = str(pdf_scan["pdf_raster_backend"])
+        confirmed_blank_pages = list(pdf_scan["confirmed_blank_pages"])
+        if confirmed_blank_pages:
+            for pstat in pdf_scan["pages"]:
+                if not pstat["is_blank"]:
+                    continue
+                pno = int(pstat["page_number"])
+                pending.append((
+                    "blank_or_monochrome_collapse",
+                    "fail",
+                    [f"pdf_page_{pno}"],
+                    "pdf_pymupdf_72dpi",
+                    {"x0": 0.0, "y0": 0.0, "x1": pstat["width_pt"], "y1": pstat["height_pt"]},
+                    {
+                        "page_number": pno,
+                        "unique_colors": pstat["unique_colors"],
+                        "non_bg_ratio": pstat["non_bg_ratio"],
+                        "luminance_std": pstat["luminance_std"],
+                    },
+                    {"min_unique_colors": 2, "min_non_bg_ratio": 0.002, "min_luminance_std": 1.0},
+                    "check_render_payload",
+                    f"pdf_page_{pno}",
+                    {"verify_device_close": True, "verify_data_range": True},
+                    f"PDF page {pno} rendered at 72 dpi appears blank or collapsed to a uniform color.",
+                ))
+
     if png_path is not None and png_path.is_file():
         png_stats = _analyze_png(png_path)
         non_bg_ratio = png_stats["non_bg_ratio"]
@@ -905,6 +1189,25 @@ def audit_geometry(
                 {"verify_data_range": True},
                 "Rendered PNG has very low non-background pixel density (< 1%).",
             ))
+    elif pdf_scan is not None and pdf_scan["pages"]:
+        worst_page = min(pdf_scan["pages"], key=lambda p: (float(p["non_bg_ratio"]), float(p["luminance_std"])))
+        non_bg_ratio = worst_page["non_bg_ratio"]
+        lum_std = worst_page["luminance_std"]
+        unique_colors = worst_page["unique_colors"]
+        if not confirmed_blank_pages and float(non_bg_ratio) < 0.01:
+            pending.append((
+                "blank_or_monochrome_collapse",
+                "warn",
+                [f"pdf_page_{worst_page['page_number']}"],
+                "pdf_pymupdf_72dpi",
+                {"x0": 0.0, "y0": 0.0, "x1": worst_page["width_pt"], "y1": worst_page["height_pt"]},
+                {"page_number": worst_page["page_number"], "non_bg_ratio": non_bg_ratio, "luminance_std": lum_std},
+                {"warn_non_bg_ratio": 0.01},
+                "check_render_payload",
+                "render_device",
+                {"verify_data_range": True},
+                "Rendered PDF page has very low non-background pixel density (< 1%).",
+            ))
     elif svg_parse_ok and renderable_count == 0:
         pending.append((
             "blank_or_monochrome_collapse",
@@ -920,6 +1223,17 @@ def audit_geometry(
             "SVG contains zero visible renderable elements.",
         ))
 
+    # Summarize primary bbox measurement source across active text boxes.
+    bbox_source_counts: dict[str, int] = {}
+    for box in text_boxes:
+        bbox_source_counts[box.bbox_source] = bbox_source_counts.get(box.bbox_source, 0) + 1
+    if sidecar_text_boxes:
+        primary_bbox_source = "grid_sidecar"
+    elif bbox_source_counts.get("svg_fontconfig", 0) > 0:
+        primary_bbox_source = "svg_fontconfig"
+    else:
+        primary_bbox_source = "svg_fallback"
+
     # Deterministic ordering: fail before warn, rule_id asc, element_ids asc.
     pending.sort(key=lambda row: (0 if row[1] == "fail" else 1, row[0], tuple(row[2])))
     findings = [_make_finding(i + 1, *row) for i, row in enumerate(pending)]
@@ -930,12 +1244,13 @@ def audit_geometry(
     return {
         "schema_version": SCHEMA_VERSION,
         "status": status,
+        "bbox_source": primary_bbox_source,
         "authority": False,
         "publication_ready": False,
         "can_create_typed_blocker": False,
         "target_refs": {
             "svg_ref": svg_path.name if svg_path else None,
-            "pdf_ref": pdf_ref,
+            "pdf_ref": pdf_ref if pdf_ref is not None else (pdf_path.name if pdf_path else None),
             "png_ref": png_path.name if png_path else None,
             "layout_sidecar_ref": sidecar_path.name if sidecar_path else None,
         },
@@ -946,6 +1261,7 @@ def audit_geometry(
         },
         "metrics": {
             "text_box_count": len(text_boxes),
+            "bbox_sources": bbox_source_counts,
             "overlap_pair_count": overlap_pair_count,
             "max_overlap_ratio": round(max_overlap_ratio, 4),
             "max_overlap_area_pt2": round(max_overlap_area, 2),
@@ -954,7 +1270,9 @@ def audit_geometry(
             "non_bg_ratio": non_bg_ratio,
             "luminance_std": lum_std,
             "unique_colors": unique_colors,
-            "confirmed_blank_pages": [],
+            "pdf_page_count": pdf_page_count,
+            "pdf_raster_backend": pdf_raster_backend,
+            "confirmed_blank_pages": confirmed_blank_pages,
         },
         "finding_counts": {
             "fail": fail_count,
@@ -973,19 +1291,21 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--svg", type=Path, default=None)
     parser.add_argument("--sidecar", type=Path, default=None)
     parser.add_argument("--png", type=Path, default=None)
+    parser.add_argument("--pdf", type=Path, default=None)
     parser.add_argument("--pdf-ref", type=str, default=None)
     parser.add_argument("--out", type=Path, default=None)
     parser.add_argument("--max-rounds", type=int, default=2)
     parser.add_argument("--round-index", type=int, default=0)
     args = parser.parse_args(list(argv) if argv is not None else None)
 
-    if not any(p is not None for p in (args.svg, args.sidecar, args.png)):
-        parser.error("At least one of --svg, --sidecar, or --png is required.")
+    if not any(p is not None for p in (args.svg, args.sidecar, args.png, args.pdf)):
+        parser.error("At least one of --svg, --sidecar, --png, or --pdf is required.")
 
     report = audit_geometry(
         svg_path=args.svg,
         sidecar_path=args.sidecar,
         png_path=args.png,
+        pdf_path=args.pdf,
         pdf_ref=args.pdf_ref,
         max_auto_repair_rounds=args.max_rounds,
         round_index=args.round_index,

@@ -1,7 +1,7 @@
 # Layer 3: opl-sci-slides (dual-arch linux/arm64 + linux/amd64)
 # Extends opl-sci-core with typographic slide/book/report rendering tools.
 
-ARG CORE_IMAGE=opl-sci-core:latest
+ARG CORE_IMAGE=ghcr.io/gaofeng21cn/opl-sci-core:v1
 FROM ${CORE_IMAGE}
 
 LABEL org.opencontainers.image.title="opl-sci-slides" \
@@ -14,6 +14,7 @@ LABEL org.opencontainers.image.title="opl-sci-slides" \
       org.opl.scientific-computer.authority="false"
 
 USER root
+ENV TMPDIR=/tmp
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
       chromium \
@@ -31,5 +32,13 @@ RUN pip install --no-cache-dir \
       "python-pptx>=1.0,<2" \
       "weasyprint>=63,<66"
 
+# Build-time self-checks for headless typesetting toolchain.
+RUN chromium --version \
+    && weasyprint --version \
+    && python3 -c "import pptx, weasyprint" \
+    && pdftoppm -v 2>&1 | head -n 2 \
+    && rsvg-convert --version
+
+ENV TMPDIR=/work/scratch
 USER oplsci
 WORKDIR /work

@@ -35,7 +35,8 @@ payload <- list(
 
 plot <- renderer$build_source_layer_accounting_plot(payload)
 text_labels <- vapply(plot$layers, function(layer) {
-  as.character(layer$aes_params$label %||% "")
+  lbl <- layer$aes_params$label
+  as.character(if (is.null(lbl)) "" else lbl)
 }, character(1))
 stopifnot(any(text_labels == payload$left_heading))
 stopifnot(any(text_labels == payload$right_heading))

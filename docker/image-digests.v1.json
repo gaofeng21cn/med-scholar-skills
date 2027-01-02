@@ -1,0 +1,50 @@
+{
+  "authority": false,
+  "base_image": "python:3.12-slim-bookworm",
+  "can_create_typed_blocker": false,
+  "core_build_ref": "ghcr.io/gaofeng21cn/opl-sci-core@sha256:88d0c685bd22651674985a59b621aaa5b1117ed19744f2b77acdc10e2e93022a",
+  "generated_at": "2027-01-02T02:26:13.018457Z",
+  "images": {
+    "opl-sci-biomed": {
+      "immutable_ref": "ghcr.io/gaofeng21cn/opl-sci-biomed@sha256:0bfb74e284982c66bd5c661431e023192536999cd1f86892488c35ba6da21bba",
+      "index_digest": "sha256:0bfb74e284982c66bd5c661431e023192536999cd1f86892488c35ba6da21bba",
+      "platforms": {
+        "linux/amd64": "sha256:8c6cacb8244c496bdf7a2c708a40eb14047c71578d190accc5a618fcf81edce1",
+        "linux/arm64": "sha256:0d04576163cb8ffb9c1f98a2c999e8160f6952344a1a5fc5d8d5923d1088ee54"
+      },
+      "repository": "ghcr.io/gaofeng21cn/opl-sci-biomed",
+      "tags": [
+        "v1",
+        "latest"
+      ]
+    },
+    "opl-sci-core": {
+      "immutable_ref": "ghcr.io/gaofeng21cn/opl-sci-core@sha256:88d0c685bd22651674985a59b621aaa5b1117ed19744f2b77acdc10e2e93022a",
+      "index_digest": "sha256:88d0c685bd22651674985a59b621aaa5b1117ed19744f2b77acdc10e2e93022a",
+      "platforms": {
+        "linux/amd64": "sha256:11625e3c0a54d063490e64a8cb4bab896792ae72ab3b48295d1b60d5062cf722",
+        "linux/arm64": "sha256:506a1970a02a630bbe0e89b74b1e7a64850c3984e6ee18690004c2e2cc0c013c"
+      },
+      "repository": "ghcr.io/gaofeng21cn/opl-sci-core",
+      "tags": [
+        "v1",
+        "latest"
+      ]
+    },
+    "opl-sci-slides": {
+      "immutable_ref": "ghcr.io/gaofeng21cn/opl-sci-slides@sha256:b5c0fead883112ab220d1529a6e6d537e326f0e5f0e0f7e1f7ae00b1ef5a0eef",
+      "index_digest": "sha256:b5c0fead883112ab220d1529a6e6d537e326f0e5f0e0f7e1f7ae00b1ef5a0eef",
+      "platforms": {
+        "linux/amd64": "sha256:519a653c335ae3f780e37cbed75b6a2575e8f3a3d64e754d9fc2d6523aec4ebb",
+        "linux/arm64": "sha256:2173becec96c2e697995f4a9bf06ca7eb146a4df84d55e6c11e1b749f46ea7f2"
+      },
+      "repository": "ghcr.io/gaofeng21cn/opl-sci-slides",
+      "tags": [
+        "v1",
+        "latest"
+      ]
+    }
+  },
+  "publication_ready": false,
+  "schema_version": "opl.sci_image_digests.v1"
+}

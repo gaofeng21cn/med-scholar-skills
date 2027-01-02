@@ -147,6 +147,124 @@ def test_blank_monochrome_png_and_xxe_rejected(tmp_path: Path) -> None:
         ga.audit_geometry(svg_path=xxe_svg)
 
 
+def test_svg_fallback_when_optional_backends_absent(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    ga = _load_geometry_audit()
+    monkeypatch.setattr(ga, "_load_optional_pil_imagefont", lambda: None)
+    monkeypatch.setattr(ga, "_load_optional_fitz", lambda: None)
+    svg = tmp_path / "fallback.svg"
+    svg.write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="360pt" height="240pt" viewBox="0 0 360 240">'
+        '<text id="title" x="180" y="30" font-size="12" text-anchor="middle">Fallback Title</text>'
+        "</svg>",
+        encoding="utf-8",
+    )
+    report = ga.audit_geometry(svg_path=svg)
+    assert report["status"] == "pass"
+    assert report["bbox_source"] == "svg_fallback"
+    assert report["metrics"]["bbox_sources"] == {"svg_fallback": 1}
+    assert report["metrics"]["confirmed_blank_pages"] == []
+    assert report["metrics"]["pdf_raster_backend"] is None
+
+
+def test_svg_fontconfig_bbox_measurement_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    ga = _load_geometry_audit()
+    fake_font_file = tmp_path / "FakeSans.ttf"
+    fake_font_file.write_bytes(b"fake")
+    ga._FONT_PATH_CACHE.clear()
+    ga._PIL_FONT_CACHE.clear()
+
+    class _FakeFont:
+        def getbbox(self, text: str, anchor: str = "ls"):
+            assert anchor == "ls"
+            return (0, -52, len(text) * 34, 14)
+
+    class _FakeImageFont:
+        @staticmethod
+        def truetype(path: str, size: int):
+            assert path == str(fake_font_file)
+            assert size == 64
+            return _FakeFont()
+
+    monkeypatch.setattr(ga, "_load_optional_pil_imagefont", lambda: _FakeImageFont)
+    monkeypatch.setattr(ga, "_resolve_fontconfig_path", lambda *_a, **_kw: str(fake_font_file))
+    svg = tmp_path / "fontconfig.svg"
+    svg.write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="400pt" height="200pt" viewBox="0 0 400 200">'
+        '<text id="axis_lbl" x="100" y="100" font-family="Liberation Sans" font-size="10">Survival</text>'
+        "</svg>",
+        encoding="utf-8",
+    )
+    report = ga.audit_geometry(svg_path=svg)
+    assert report["status"] == "pass"
+    assert report["bbox_source"] == "svg_fontconfig"
+    assert report["metrics"]["bbox_sources"] == {"svg_fontconfig": 1}
+
+
+def test_pymupdf_pdf_72dpi_blank_page_scan(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    ga = _load_geometry_audit()
+    pdf_path = tmp_path / "mixed.pdf"
+    pdf_path.write_bytes(b"%PDF-1.4\n%fake\n")
+
+    class _FakeRect:
+        width = 360.0
+        height = 240.0
+
+    class _FakePixmap:
+        def __init__(self, *, blank: bool) -> None:
+            self.width = 16
+            self.height = 16
+            self.n = 3
+            self.stride = 16 * 3
+            buf = bytearray()
+            for y in range(self.height):
+                for x in range(self.width):
+                    if not blank and 4 <= x <= 11 and 4 <= y <= 11:
+                        buf.extend((20, 80, 160))
+                    else:
+                        buf.extend((255, 255, 255))
+            self.samples = bytes(buf)
+
+    class _FakePage:
+        def __init__(self, blank: bool) -> None:
+            self._blank = blank
+            self.rect = _FakeRect()
+
+        def get_pixmap(self, **_kwargs):
+            return _FakePixmap(blank=self._blank)
+
+    class _FakeDoc:
+        needs_pass = False
+        page_count = 2
+
+        def load_page(self, idx: int):
+            return _FakePage(blank=(idx == 0))
+
+        def close(self) -> None:
+            pass
+
+    class _FakeFitz:
+        csRGB = "RGB"
+
+        @staticmethod
+        def Matrix(sx: float, sy: float):
+            return (sx, sy)
+
+        @staticmethod
+        def open(_path: str):
+            return _FakeDoc()
+
+    monkeypatch.setattr(ga, "_load_optional_fitz", lambda: _FakeFitz)
+    report = ga.audit_geometry(pdf_path=pdf_path)
+    assert report["status"] == "fail"
+    assert report["metrics"]["pdf_page_count"] == 2
+    assert report["metrics"]["pdf_raster_backend"] == "pymupdf_72dpi"
+    assert report["metrics"]["confirmed_blank_pages"] == [1]
+    blanks = [f for f in report["findings"] if f["rule_id"] == "blank_or_monochrome_collapse"]
+    assert len(blanks) == 1
+    assert blanks[0]["bbox_source"] == "pdf_pymupdf_72dpi"
+    assert blanks[0]["element_ids"] == ["pdf_page_1"]
+
+
 def test_dockerfiles_bind_all_profiles_and_offline_policy() -> None:
     core = (REPO_ROOT / "docker" / "opl-sci-core.Dockerfile").read_text(encoding="utf-8")
     biomed = (REPO_ROOT / "docker" / "opl-sci-biomed.Dockerfile").read_text(encoding="utf-8")
@@ -161,6 +279,18 @@ def test_dockerfiles_bind_all_profiles_and_offline_policy() -> None:
     assert "fc-cache" in core
     assert "libtiff5" not in core
     assert "libtiff6" in core
+    assert "r-cran-jsonlite" in core
+    assert "r-cran-ggplot2" in core
+    assert "r-cran-survival" in core
+    assert "CORE_IMAGE=ghcr.io/gaofeng21cn/opl-sci-core:v1" in biomed
+    assert "CORE_IMAGE=ghcr.io/gaofeng21cn/opl-sci-core:v1" in slides
+    assert "remotes::install_url" in biomed
+    assert "remotes::install_github" not in biomed
+    assert "OPL_MEDICAL_DISPLAY_CORE_ROOT=/opt/opl-sci/medical-display-core" in biomed
+    assert "chromium --version" in slides
+    assert "weasyprint --version" in slides
+    assert "pdftoppm -v" in slides
+    assert "rsvg-convert --version" in slides
 
     profiles = json.loads(PROFILE_PATH.read_text(encoding="utf-8"))["profiles"]
     for entry in profiles:

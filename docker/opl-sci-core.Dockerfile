@@ -19,32 +19,42 @@ ENV DEBIAN_FRONTEND=noninteractive \
     LC_ALL=C.UTF-8 \
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    TMPDIR=/work/scratch \
-    R_USER_CACHE_DIR=/work/scratch/r-cache \
-    MPLCONFIGDIR=/work/scratch/matplotlib \
-    XDG_CACHE_HOME=/work/scratch/cache \
     OPL_NETWORK_ACCESS_DURING_RENDER=false \
     OPL_PACKAGE_INSTALL_DURING_RENDER_ALLOWED=false
 
-# System toolchain, R core runtime, and publication CJK/Latin fonts.
+# System runtime, prebuilt Debian Bookworm R core binaries, and publication CJK/Latin fonts.
 RUN apt-get update && apt-get install -y --no-install-recommends \
       r-base-core \
+      r-cran-jsonlite \
+      r-cran-ggplot2 \
+      r-cran-scales \
+      r-cran-dplyr \
+      r-cran-gridextra \
+      r-cran-survival \
+      r-cran-rcolorbrewer \
+      r-cran-tidyr \
+      r-cran-tibble \
+      r-cran-stringr \
+      r-cran-purrr \
+      r-cran-forcats \
+      r-cran-ggsci \
       libcairo2 \
-      libcurl4-openssl-dev \
       libfontconfig1 \
       libfreetype6 \
       libfribidi0 \
       libharfbuzz0b \
       libpng16-16 \
-      libssl-dev \
       libtiff6 \
-      libxml2-dev \
+      libxml2 \
       fontconfig \
       fonts-liberation \
       fonts-dejavu-core \
       fonts-noto-cjk \
       ca-certificates \
     && fc-cache -fv \
+    && fc-list : family | grep -qi "Liberation" \
+    && fc-list : family | grep -qi "DejaVu" \
+    && fc-list :lang=zh-cn family | grep -qi "Noto.*CJK.*SC" \
     && rm -rf /var/lib/apt/lists/*
 
 # Python scientific core (build-time install only; runtime forbids pip/uv installs).
@@ -58,9 +68,11 @@ RUN pip install --no-cache-dir \
       "lxml>=5.3,<7" \
       "jsonschema>=4.23,<5"
 
-# Layer 1 R profile: r_ggplot2_evidence_subprocess_v1 (jsonlite, ggplot2, ggsci, grid).
-RUN Rscript -e 'install.packages(c("jsonlite", "ggplot2", "ggsci"), repos="https://cloud.r-project.org", Ncpus=parallel::detectCores()); \
-    stopifnot(all(vapply(c("jsonlite", "ggplot2", "ggsci", "grid"), requireNamespace, logical(1), quietly=TRUE)))'
+# Layer 1 R profile check (r_ggplot2_evidence_subprocess_v1 + survival/dplyr/scales/gridExtra).
+RUN Rscript -e 'required <- c("jsonlite", "ggplot2", "ggsci", "grid", "scales", "dplyr", "gridExtra", "survival", "RColorBrewer", "tidyr", "tibble", "stringr", "purrr", "forcats"); \
+    missing <- required[!vapply(required, requireNamespace, logical(1), quietly=TRUE)]; \
+    if (length(missing)) stop(paste("Missing core R packages:", paste(missing, collapse=", "))); \
+    for (p in c("jsonlite", "ggplot2", "ggsci", "grid", "survival")) library(p, character.only=TRUE)'
 
 # Non-root user and immutable workspace mount points.
 RUN useradd --create-home --uid 10001 --shell /usr/sbin/nologin oplsci \
@@ -68,7 +80,11 @@ RUN useradd --create-home --uid 10001 --shell /usr/sbin/nologin oplsci \
     && chown -R oplsci:oplsci /work /opt/opl-sci
 
 COPY packs/medical-display-core/src/fenggaolab_org_medical_display_core/geometry_audit.py /opt/opl-sci/geometry_audit.py
-ENV PYTHONPATH=/opt/opl-sci
+ENV PYTHONPATH=/opt/opl-sci \
+    TMPDIR=/work/scratch \
+    R_USER_CACHE_DIR=/work/scratch/r-cache \
+    MPLCONFIGDIR=/work/scratch/matplotlib \
+    XDG_CACHE_HOME=/work/scratch/cache
 
 USER oplsci
 WORKDIR /work

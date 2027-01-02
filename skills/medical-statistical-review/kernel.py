@@ -23,8 +23,13 @@ from runtime.kernel_validation import (  # noqa: E402
     StrictPositiveInt,
     TypeAdapter,
     ValidationError,
+    build_candidate_audit_result,
     is_exact_ref_or_disposition,
+    is_non_bool_int,
+    is_non_str_sequence,
+    make_finding,
     parse_exact_ref,
+    validate_exact_ref_or_disposition_finding,
 )
 
 
@@ -519,9 +524,25 @@ def validate_endpoint_analysis_set_reconciliation(
 ) -> dict[str, Any]:
     """Audit the stable v1 endpoint reconciliation contract."""
 
+    return _validate_endpoint_analysis_set_reconciliation(candidate, version=1)
+
+
+def validate_endpoint_analysis_set_reconciliation_v2(
+    candidate: Mapping[str, object],
+) -> dict[str, Any]:
+    """Audit endpoint, follow-up basis, N/event, estimand, and source separation."""
+
+    return _validate_endpoint_analysis_set_reconciliation(candidate, version=2)
+
+
+def _validate_endpoint_analysis_set_reconciliation(
+    candidate: Mapping[str, object],
+    *,
+    version: int,
+) -> dict[str, Any]:
     findings: list[dict[str, object]] = []
     rows = candidate.get("rows")
-    if not isinstance(rows, Sequence) or isinstance(rows, (str, bytes)) or not rows:
+    if not is_non_str_sequence(rows) or not rows:
         findings.append(
             _candidate_finding(
                 "ENDPOINT_ANALYSIS_SET_ROWS_INVALID",
@@ -531,7 +552,7 @@ def validate_endpoint_analysis_set_reconciliation(
         )
         rows = []
     normalized: list[dict[str, object]] = []
-    required_fields = (
+    required_fields: tuple[str, ...] = (
         "endpoint_id",
         "endpoint_role",
         "follow_up_basis",
@@ -541,6 +562,25 @@ def validate_endpoint_analysis_set_reconciliation(
         "estimand_ref",
         "source_metric_ref",
     )
+    if version >= 2:
+        required_fields = (
+            "endpoint_id",
+            "endpoint_role",
+            "follow_up_basis",
+            "analysis_set_ref",
+            "n",
+            "events",
+            "competing_events",
+            "unknown_cause_count",
+            "early_censoring_count",
+            "event_free_count",
+            "estimand_ref",
+            "source_metric_ref",
+            "observed_risk_estimator",
+            "observed_risk_ref",
+            "prediction_error_estimator",
+            "prediction_error_ref",
+        )
     for index, row in enumerate(rows):
         field = f"rows[{index}]"
         if not isinstance(row, Mapping):
@@ -581,19 +621,11 @@ def validate_endpoint_analysis_set_reconciliation(
             )
         n_value = row.get("n")
         events = row.get("events")
-        if (
-            isinstance(n_value, bool)
-            or not isinstance(n_value, int)
-            or n_value <= 0
-            or isinstance(events, bool)
-            or not isinstance(events, int)
-            or events < 0
-            or (
-                isinstance(n_value, int)
-                and isinstance(events, int)
-                and events > n_value
-            )
-        ):
+        n_valid = is_non_bool_int(n_value, min_value=1)
+        events_valid = is_non_bool_int(
+            events, min_value=0, max_value=n_value if n_valid else None
+        )
+        if not n_valid or not events_valid:
             findings.append(
                 _candidate_finding(
                     "ENDPOINT_N_EVENT_COUNT_INVALID",
@@ -601,6 +633,118 @@ def validate_endpoint_analysis_set_reconciliation(
                     "supply integer N and event counts with 0 <= events <= N",
                 )
             )
+        if version >= 2:
+            competing_events = row.get("competing_events")
+            unknown_cause = row.get("unknown_cause_count")
+            early_censoring = row.get("early_censoring_count")
+            event_free = row.get("event_free_count")
+            for count_field, count_value in (
+                ("competing_events", competing_events),
+                ("unknown_cause_count", unknown_cause),
+                ("early_censoring_count", early_censoring),
+                ("event_free_count", event_free),
+            ):
+                if not is_non_bool_int(
+                    count_value, min_value=0, max_value=n_value if n_valid else None
+                ):
+                    findings.append(
+                        _candidate_finding(
+                            "ENDPOINT_AUXILIARY_COUNT_INVALID",
+                            f"{field}.{count_field}",
+                            "supply a non-negative count within the declared analysis set",
+                        )
+                    )
+            if all(
+                is_non_bool_int(value)
+                for value in (
+                    n_value,
+                    events,
+                    competing_events,
+                    unknown_cause,
+                    early_censoring,
+                    event_free,
+                )
+            ):
+                state_total = events + competing_events + unknown_cause + event_free
+                if follow_up_basis == "fixed_horizon":
+                    state_total += early_censoring
+                elif follow_up_basis == "full_follow_up" and early_censoring != 0:
+                    findings.append(
+                        _candidate_finding(
+                            "ENDPOINT_EARLY_CENSORING_TIME_BASIS_MISMATCH",
+                            f"{field}.early_censoring_count",
+                            "use early-censored state only for fixed-horizon accounting",
+                        )
+                    )
+                if state_total != n_value:
+                    findings.append(
+                        _candidate_finding(
+                            "ENDPOINT_STATE_COUNT_CONSERVATION_VIOLATION",
+                            field,
+                            "make endpoint states mutually exclusive and exhaustive for the declared follow-up basis",
+                        )
+                    )
+            if follow_up_basis == "fixed_horizon":
+                observed_estimator = str(row.get("observed_risk_estimator") or "")
+                prediction_error_estimator = str(
+                    row.get("prediction_error_estimator") or ""
+                )
+                if observed_estimator not in FIXED_HORIZON_OBSERVED_RISK_ESTIMATORS:
+                    findings.append(
+                        _candidate_finding(
+                            "ENDPOINT_FIXED_HORIZON_RISK_ESTIMATOR_INVALID",
+                            f"{field}.observed_risk_estimator",
+                            "declare a fixed-horizon observed-risk estimator",
+                        )
+                    )
+                if (
+                    is_non_bool_int(early_censoring, min_value=1)
+                    and observed_estimator == "binary_proportion"
+                ):
+                    findings.append(
+                        _candidate_finding(
+                            "ENDPOINT_FIXED_HORIZON_EARLY_CENSORING_UNHANDLED",
+                            f"{field}.observed_risk_estimator",
+                            "use a censoring-aware observed-risk estimator",
+                        )
+                    )
+                if not prediction_error_estimator:
+                    findings.append(
+                        _candidate_finding(
+                            "ENDPOINT_PREDICTION_ERROR_ESTIMATOR_MISSING",
+                            f"{field}.prediction_error_estimator",
+                            "name the censoring-aware prediction-error estimator",
+                        )
+                    )
+                for ref_field in ("observed_risk_ref", "prediction_error_ref"):
+                    _validate_exact_evidence_ref_or_disposition(
+                        row.get(ref_field),
+                        f"{field}.{ref_field}",
+                        findings,
+                        allowed_dispositions=(),
+                        code="ENDPOINT_FIXED_HORIZON_REF_INVALID",
+                    )
+            elif follow_up_basis == "full_follow_up":
+                for estimator_field, ref_field in (
+                    ("observed_risk_estimator", "observed_risk_ref"),
+                    ("prediction_error_estimator", "prediction_error_ref"),
+                ):
+                    if row.get(estimator_field) != "not_applicable_with_reason":
+                        findings.append(
+                            _candidate_finding(
+                                "ENDPOINT_FULL_FOLLOW_UP_DISPOSITION_INVALID",
+                                f"{field}.{estimator_field}",
+                                "use not_applicable_with_reason for fixed-horizon risk and prediction-error estimators",
+                            )
+                        )
+                    _validate_exact_evidence_ref_or_disposition(
+                        row.get(ref_field),
+                        f"{field}.{ref_field}",
+                        findings,
+                        allowed_dispositions=("not_applicable_with_reason",),
+                        require_disposition=True,
+                        code="ENDPOINT_FULL_FOLLOW_UP_DISPOSITION_INVALID",
+                    )
         normalized.append(
             {
                 "index": index,
@@ -612,262 +756,6 @@ def validate_endpoint_analysis_set_reconciliation(
                 "source_metric_ref": _candidate_ref_identity(
                     row.get("source_metric_ref")
                 ),
-            }
-        )
-    if normalized and not any(row["endpoint_role"] == "primary" for row in normalized):
-        findings.append(
-            _candidate_finding(
-                "PRIMARY_ENDPOINT_ANALYSIS_SET_MISSING",
-                "rows",
-                "identify the primary endpoint analysis set",
-            )
-        )
-    for left_index, left in enumerate(normalized):
-        for right in normalized[left_index + 1 :]:
-            if left["pair"] == right["pair"]:
-                continue
-            shared_estimand = bool(left["estimand_ref"]) and (
-                left["estimand_ref"] == right["estimand_ref"]
-            )
-            shared_source = bool(left["source_metric_ref"]) and (
-                left["source_metric_ref"] == right["source_metric_ref"]
-            )
-            if shared_estimand or shared_source:
-                findings.append(
-                    _candidate_finding(
-                        "ENDPOINT_ANALYSIS_SET_ESTIMAND_SOURCE_CONFLATED",
-                        f"rows[{left['index']}]|rows[{right['index']}]",
-                        "bind each distinct N/event pair to its endpoint role, follow-up basis, estimand, and source metric",
-                    )
-                )
-    _require_no_authority(candidate, findings, "endpoint_analysis_set_reconciliation_ref")
-    return _candidate_audit_result(
-        "endpoint_analysis_set_reconciliation_ref",
-        findings,
-        row_count=len(normalized),
-    )
-
-
-def validate_endpoint_analysis_set_reconciliation_v2(
-    candidate: Mapping[str, object],
-) -> dict[str, Any]:
-    """Audit endpoint, follow-up basis, N/event, estimand, and source separation."""
-
-    findings: list[dict[str, object]] = []
-    rows = candidate.get("rows")
-    if not isinstance(rows, Sequence) or isinstance(rows, (str, bytes)) or not rows:
-        findings.append(
-            _candidate_finding(
-                "ENDPOINT_ANALYSIS_SET_ROWS_INVALID",
-                "rows",
-                "provide at least one endpoint-specific analysis-set row",
-            )
-        )
-        rows = []
-    normalized: list[dict[str, object]] = []
-    required_fields = (
-        "endpoint_id",
-        "endpoint_role",
-        "follow_up_basis",
-        "analysis_set_ref",
-        "n",
-        "events",
-        "competing_events",
-        "unknown_cause_count",
-        "early_censoring_count",
-        "event_free_count",
-        "estimand_ref",
-        "source_metric_ref",
-        "observed_risk_estimator",
-        "observed_risk_ref",
-        "prediction_error_estimator",
-        "prediction_error_ref",
-    )
-    for index, row in enumerate(rows):
-        field = f"rows[{index}]"
-        if not isinstance(row, Mapping):
-            findings.append(
-                _candidate_finding(
-                    "ENDPOINT_ANALYSIS_SET_ROW_INVALID",
-                    field,
-                    "provide a structured reconciliation row",
-                )
-            )
-            continue
-        for required_field in required_fields:
-            if row.get(required_field) in (None, ""):
-                findings.append(
-                    _candidate_finding(
-                        "ENDPOINT_ANALYSIS_SET_FIELD_MISSING",
-                        f"{field}.{required_field}",
-                        "separate endpoint, time basis, analysis set, estimand, and source",
-                    )
-                )
-        endpoint_role = str(row.get("endpoint_role") or "")
-        follow_up_basis = str(row.get("follow_up_basis") or "")
-        if endpoint_role not in ENDPOINT_ROLES:
-            findings.append(
-                _candidate_finding(
-                    "ENDPOINT_ROLE_INVALID",
-                    f"{field}.endpoint_role",
-                    "use primary, secondary, or sensitivity",
-                )
-            )
-        if follow_up_basis not in FOLLOW_UP_BASES:
-            findings.append(
-                _candidate_finding(
-                    "FOLLOW_UP_BASIS_INVALID",
-                    f"{field}.follow_up_basis",
-                    "separate fixed-horizon from full-follow-up analyses",
-                )
-            )
-        n_value = row.get("n")
-        events = row.get("events")
-        competing_events = row.get("competing_events")
-        unknown_cause = row.get("unknown_cause_count")
-        early_censoring = row.get("early_censoring_count")
-        event_free = row.get("event_free_count")
-        if (
-            isinstance(n_value, bool)
-            or not isinstance(n_value, int)
-            or n_value <= 0
-            or isinstance(events, bool)
-            or not isinstance(events, int)
-            or events < 0
-            or (isinstance(n_value, int) and isinstance(events, int) and events > n_value)
-        ):
-            findings.append(
-                _candidate_finding(
-                    "ENDPOINT_N_EVENT_COUNT_INVALID",
-                    field,
-                    "supply integer N and event counts with 0 <= events <= N",
-                )
-            )
-        for count_field, count_value in (
-            ("competing_events", competing_events),
-            ("unknown_cause_count", unknown_cause),
-            ("early_censoring_count", early_censoring),
-            ("event_free_count", event_free),
-        ):
-            if (
-                isinstance(count_value, bool)
-                or not isinstance(count_value, int)
-                or count_value < 0
-                or (
-                    isinstance(n_value, int)
-                    and not isinstance(n_value, bool)
-                    and count_value > n_value
-                )
-            ):
-                findings.append(
-                    _candidate_finding(
-                        "ENDPOINT_AUXILIARY_COUNT_INVALID",
-                        f"{field}.{count_field}",
-                        "supply a non-negative count within the declared analysis set",
-                    )
-                )
-        counts_valid = all(
-            isinstance(value, int) and not isinstance(value, bool)
-            for value in (
-                n_value,
-                events,
-                competing_events,
-                unknown_cause,
-                early_censoring,
-                event_free,
-            )
-        )
-        if counts_valid:
-            state_total = events + competing_events + unknown_cause + event_free
-            if follow_up_basis == "fixed_horizon":
-                state_total += early_censoring
-            elif follow_up_basis == "full_follow_up" and early_censoring != 0:
-                findings.append(
-                    _candidate_finding(
-                        "ENDPOINT_EARLY_CENSORING_TIME_BASIS_MISMATCH",
-                        f"{field}.early_censoring_count",
-                        "use early-censored state only for fixed-horizon accounting",
-                    )
-                )
-            if state_total != n_value:
-                findings.append(
-                    _candidate_finding(
-                        "ENDPOINT_STATE_COUNT_CONSERVATION_VIOLATION",
-                        field,
-                        "make endpoint states mutually exclusive and exhaustive for the declared follow-up basis",
-                    )
-                )
-        if follow_up_basis == "fixed_horizon":
-            observed_estimator = str(row.get("observed_risk_estimator") or "")
-            prediction_error_estimator = str(
-                row.get("prediction_error_estimator") or ""
-            )
-            if observed_estimator not in FIXED_HORIZON_OBSERVED_RISK_ESTIMATORS:
-                findings.append(
-                    _candidate_finding(
-                        "ENDPOINT_FIXED_HORIZON_RISK_ESTIMATOR_INVALID",
-                        f"{field}.observed_risk_estimator",
-                        "declare a fixed-horizon observed-risk estimator",
-                    )
-                )
-            if (
-                isinstance(early_censoring, int)
-                and early_censoring > 0
-                and observed_estimator == "binary_proportion"
-            ):
-                findings.append(
-                    _candidate_finding(
-                        "ENDPOINT_FIXED_HORIZON_EARLY_CENSORING_UNHANDLED",
-                        f"{field}.observed_risk_estimator",
-                        "use a censoring-aware observed-risk estimator",
-                    )
-                )
-            if not prediction_error_estimator:
-                findings.append(
-                    _candidate_finding(
-                        "ENDPOINT_PREDICTION_ERROR_ESTIMATOR_MISSING",
-                        f"{field}.prediction_error_estimator",
-                        "name the censoring-aware prediction-error estimator",
-                    )
-                )
-            for ref_field in ("observed_risk_ref", "prediction_error_ref"):
-                _validate_exact_evidence_ref_or_disposition(
-                    row.get(ref_field),
-                    f"{field}.{ref_field}",
-                    findings,
-                    allowed_dispositions=(),
-                    code="ENDPOINT_FIXED_HORIZON_REF_INVALID",
-                )
-        elif follow_up_basis == "full_follow_up":
-            for estimator_field, ref_field in (
-                ("observed_risk_estimator", "observed_risk_ref"),
-                ("prediction_error_estimator", "prediction_error_ref"),
-            ):
-                if row.get(estimator_field) != "not_applicable_with_reason":
-                    findings.append(
-                        _candidate_finding(
-                            "ENDPOINT_FULL_FOLLOW_UP_DISPOSITION_INVALID",
-                            f"{field}.{estimator_field}",
-                            "use not_applicable_with_reason for fixed-horizon risk and prediction-error estimators",
-                        )
-                    )
-                _validate_exact_evidence_ref_or_disposition(
-                    row.get(ref_field),
-                    f"{field}.{ref_field}",
-                    findings,
-                    allowed_dispositions=("not_applicable_with_reason",),
-                    require_disposition=True,
-                    code="ENDPOINT_FULL_FOLLOW_UP_DISPOSITION_INVALID",
-                )
-        normalized.append(
-            {
-                "index": index,
-                "pair": (n_value, events),
-                "endpoint_id": str(row.get("endpoint_id") or ""),
-                "endpoint_role": endpoint_role,
-                "follow_up_basis": follow_up_basis,
-                "estimand_ref": _candidate_ref_identity(row.get("estimand_ref")),
-                "source_metric_ref": _candidate_ref_identity(row.get("source_metric_ref")),
             }
         )
     if normalized and not any(row["endpoint_role"] == "primary" for row in normalized):
@@ -1555,7 +1443,7 @@ def validate_model_complexity_sparse_event(
             ("continuous_predictor_count", 0),
         ):
             value = candidate.get(field)
-            if isinstance(value, bool) or not isinstance(value, int) or value < minimum:
+            if not is_non_bool_int(value, min_value=minimum):
                 findings.append(
                     _candidate_finding(
                         "MODEL_COMPLEXITY_COUNT_INVALID",
@@ -1632,11 +1520,7 @@ def validate_model_complexity_sparse_event(
                 "declare required or not_applicable_with_reason explicitly",
             )
         )
-    nonlinearity_required = (
-        isinstance(continuous_predictor_count, int)
-        and not isinstance(continuous_predictor_count, bool)
-        and continuous_predictor_count > 0
-    )
+    nonlinearity_required = is_non_bool_int(continuous_predictor_count, min_value=1)
     for ref_field, allow_not_applicable, require_not_applicable in (
         (
             "ph_assessment_ref",
@@ -2063,12 +1947,11 @@ def lint_denominator_semantic_separation(
 
 
 def _denominator_finding(code: str, metric_ref: str) -> dict[str, object]:
-    return {
-        "code": code,
-        "metric_ref": metric_ref,
-        "action": "separate numerator, denominator, unit, and visual semantics",
-        "writes_authority": False,
-    }
+    return make_finding(
+        code,
+        metric_ref=metric_ref,
+        action="separate numerator, denominator, unit, and visual semantics",
+    )
 
 
 def _candidate_finding(
@@ -2078,13 +1961,7 @@ def _candidate_finding(
     *,
     severity: str = "quality_debt",
 ) -> dict[str, object]:
-    return {
-        "code": code,
-        "field": field,
-        "severity": severity,
-        "action": action,
-        "writes_authority": False,
-    }
+    return make_finding(code, field=field, severity=severity, action=action)
 
 
 def _require_candidate_fields(
@@ -2124,25 +2001,12 @@ def _candidate_audit_result(
     findings: Sequence[Mapping[str, object]],
     **details: object,
 ) -> dict[str, Any]:
-    ordered_findings = sorted(
-        (dict(item) for item in findings),
-        key=lambda item: (str(item.get("code")), str(item.get("field"))),
-    )
-    complete = not ordered_findings
-    return {
-        "surface_kind": surface_kind,
-        "machine_check_status": "candidate_complete" if complete else "route_back_required",
-        "findings": ordered_findings,
+    return build_candidate_audit_result(
+        surface_kind,
+        findings,
+        route="medical-statistical-review",
         **details,
-        "route_back_candidate": None
-        if complete
-        else {
-            "route": "medical-statistical-review",
-            "reason": f"{surface_kind}_requires_repair",
-            "authority": False,
-        },
-        "authority": False,
-    }
+    )
 
 
 def _candidate_ref_identity(value: object) -> str:
@@ -2211,30 +2075,21 @@ def _validate_exact_evidence_ref_or_disposition(
 ) -> None:
     """Require an immutable exact ref or a typed unavailable disposition."""
 
-    if not is_exact_ref_or_disposition(
+    validate_exact_ref_or_disposition_finding(
         value,
+        field,
+        findings,
+        code=code,
         allowed_dispositions=allowed_dispositions,
         require_disposition=require_disposition,
-        normalize_case=True,
-    ):
-        findings.append(
-            _candidate_finding(
-                code,
-                field,
-                "bind kind/ref/size_bytes/sha256 evidence or an allowed explicit disposition",
-            )
-        )
+        severity="quality_debt",
+    )
 
 
 def _registry_signal_violation(
     code: str, field: str, action: str
 ) -> dict[str, str | bool]:
-    return {
-        "code": code,
-        "field": field,
-        "action": action,
-        "writes_authority": False,
-    }
+    return make_finding(code, field=field, action=action)
 
 
 def validate_ehr_registry_signal_validity_candidate(

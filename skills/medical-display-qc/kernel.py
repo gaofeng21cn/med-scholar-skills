@@ -31,13 +31,17 @@ from runtime.kernel_validation import (  # noqa: E402
     StrictPositiveInt,
     StrippedNonEmptyStr,
     ValidationError,
+    canonical_json_sha256,
     is_exact_ref,
+    is_non_str_sequence,
     is_sha256_digest,
+    make_finding,
     normalize_sha256_digest,
     parse_exact_ref,
     parse_finite_number,
     parse_non_negative_exact_ref,
     parse_number_sequence,
+    sha256_file,
 )
 
 
@@ -186,7 +190,7 @@ def validate_display_render_integrity(candidate: Mapping[str, object]) -> dict[s
 
     findings: list[dict[str, object]] = []
     font_locks = candidate.get("font_locks")
-    if not isinstance(font_locks, Sequence) or isinstance(font_locks, (str, bytes)) or not font_locks:
+    if not is_non_str_sequence(font_locks) or not font_locks:
         findings.append(_layout_violation("display_font_locks_missing"))
         font_locks = []
     for index, lock in enumerate(font_locks):
@@ -213,7 +217,7 @@ def validate_display_render_integrity(candidate: Mapping[str, object]) -> dict[s
     if not generation_ref:
         findings.append(_layout_violation("display_single_generation_source_missing"))
     exports = candidate.get("paired_exports")
-    if not isinstance(exports, Sequence) or isinstance(exports, (str, bytes)):
+    if not is_non_str_sequence(exports):
         exports = []
     by_format: dict[str, Mapping[str, object]] = {}
     for index, export in enumerate(exports):
@@ -225,7 +229,7 @@ def validate_display_render_integrity(candidate: Mapping[str, object]) -> dict[s
             findings.append(_layout_violation("display_paired_export_format_invalid", index=index))
             continue
         by_format[artifact_format] = export
-        if not _display_render_exact_ref_valid(export.get("artifact_ref")):
+        if not is_exact_ref(export.get("artifact_ref"), normalize_case=True):
             findings.append(
                 _layout_violation(
                     "display_paired_export_exact_ref_invalid",
@@ -263,7 +267,7 @@ def validate_display_render_integrity(candidate: Mapping[str, object]) -> dict[s
         parsed_crop: _ExportCropBoundsModel | None = None
         if parsed_dimensions is not None and isinstance(raw_crop, Mapping):
             raw_coords = raw_crop.get("coordinates")
-            if isinstance(raw_coords, Sequence) and not isinstance(raw_coords, (str, bytes)):
+            if is_non_str_sequence(raw_coords):
                 try:
                     candidate_crop = _ExportCropBoundsModel.model_validate(
                         {**dict(raw_crop), "coordinates": tuple(raw_coords)}
@@ -281,10 +285,10 @@ def validate_display_render_integrity(candidate: Mapping[str, object]) -> dict[s
             findings.append(
                 _layout_violation("display_paired_export_crop_outside_dimensions", index=index)
             )
-        physical_dimensions = _display_render_number_sequence(
+        physical_dimensions = parse_number_sequence(
             export.get("physical_dimensions_inches"), 2
         )
-        normalized_crop = _display_render_number_sequence(
+        normalized_crop = parse_number_sequence(
             export.get("normalized_crop_bounds"), 4
         )
         resolution = export.get("resolution_per_inch")
@@ -381,20 +385,6 @@ def validate_display_render_integrity(candidate: Mapping[str, object]) -> dict[s
     }
 
 
-def _display_render_exact_ref_valid(value: object) -> bool:
-    return is_exact_ref(value, normalize_case=True)
-
-
-def _display_render_finite_number(value: object) -> bool:
-    return parse_finite_number(value) is not None
-
-
-def _display_render_number_sequence(
-    value: object, expected_length: int
-) -> list[float] | None:
-    return parse_number_sequence(value, expected_length)
-
-
 def validate_figure_numbering_one_owner(
     candidate: Mapping[str, object],
 ) -> dict[str, Any]:
@@ -420,7 +410,7 @@ def validate_figure_numbering_one_owner(
             )
         )
     for surface in FIGURE_NUMBERING_OUTPUT_SURFACES:
-        if not _display_render_exact_ref_valid(artifact_refs.get(surface)):
+        if not is_exact_ref(artifact_refs.get(surface), normalize_case=True):
             findings.append(
                 _figure_numbering_finding(
                     "FIGURE_NUMBERING_OUTPUT_EXACT_REF_INVALID",
@@ -640,12 +630,7 @@ def validate_figure_numbering_one_owner(
 
 
 def _figure_numbering_finding(code: str, field: str, action: str) -> dict[str, object]:
-    return {
-        "code": code,
-        "field": field,
-        "action": action,
-        "writes_authority": False,
-    }
+    return make_finding(code, field=field, action=action)
 
 
 def display_artifact_row(
@@ -747,15 +732,14 @@ def _finding(
     route_back_candidate: str,
     **details: object,
 ) -> dict[str, Any]:
-    finding = {
-        "code": code,
-        "severity": severity,
-        "message": message,
-        "route_back_candidate": route_back_candidate,
-        "writes_authority": False,
-    }
-    finding.update({key: value for key, value in details.items() if value is not None})
-    return finding
+    return make_finding(
+        code,
+        omit_none=True,
+        severity=severity,
+        message=message,
+        route_back_candidate=route_back_candidate,
+        **details,
+    )
 
 
 def lint_document_layout_inventory(
@@ -1373,25 +1357,6 @@ def _same_inventory_member_bytes(
     )
 
 
-def _sha256(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as handle:
-        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
-
-
-def _canonical_json_sha256(value: object) -> str:
-    encoded = json.dumps(
-        value, ensure_ascii=True, separators=(",", ":"), sort_keys=True
-    ).encode("utf-8")
-    return hashlib.sha256(encoded).hexdigest()
-
-
-def _sha256_digest(value: object, label: str) -> str:
-    return normalize_sha256_digest(value, label)
-
-
 def _origin_ref(value: object) -> object | None:
     if value is None:
         return None
@@ -1445,8 +1410,8 @@ def build_page_hash_evidence_candidate(
     if not normalized_pages:
         raise ValueError("pages must contain at least one rasterized page")
 
-    scope_digest = _sha256_digest(review_scope_sha256, "review_scope_sha256")
-    rubric_digest = _sha256_digest(rubric_sha256, "rubric_sha256")
+    scope_digest = normalize_sha256_digest(review_scope_sha256, "review_scope_sha256")
+    rubric_digest = normalize_sha256_digest(rubric_sha256, "rubric_sha256")
     key_payload = {
         "ordered_pages": normalized_pages,
         "raster_contract": dict(PAGE_HASH_RASTER_CONTRACT),
@@ -1463,7 +1428,7 @@ def build_page_hash_evidence_candidate(
             "raster_contract": dict(PAGE_HASH_RASTER_CONTRACT),
             "pages": normalized_pages,
         },
-        "cache_key_sha256": f"sha256:{_canonical_json_sha256(key_payload)}",
+        "cache_key_sha256": canonical_json_sha256(key_payload, prefixed=True),
         "origin_reviewer_evidence_ref": evidence_ref,
     }
 
@@ -2926,7 +2891,7 @@ def _audit_semantic_artist_registry(
 
 
 def _layout_violation(code: str, **details: object) -> dict[str, object]:
-    return {"code": code, "writes_authority": False, **details}
+    return make_finding(code, **details)
 
 
 def _layout_authority_boundary() -> dict[str, bool]:
@@ -3482,7 +3447,7 @@ def audit_layout_registry(registry: Mapping[str, object]) -> dict[str, Any]:
     checks.update(semantic_audit["checks"])
     return {
         "surface_kind": "layout_bbox_registry_audit_candidate.v1",
-        "registry_sha256": _canonical_json_sha256(registry),
+        "registry_sha256": canonical_json_sha256(registry),
         "machine_check_status": (
             "geometry_checks_passed" if not violations else "geometry_checks_failed"
         ),
@@ -3687,8 +3652,8 @@ def build_layout_qc_receipt(
         violations.append(_layout_violation("validation_scope_invalid"))
     if validation_scope == "renderer_regression" and not fixture_refs:
         violations.append(_layout_violation("regression_fixture_ref_missing"))
-    if validation_scope == "artifact_acceptance" and not _display_render_exact_ref_valid(
-        renderer_baseline_ref
+    if validation_scope == "artifact_acceptance" and not is_exact_ref(
+        renderer_baseline_ref, normalize_case=True
     ):
         violations.append(_layout_violation("renderer_baseline_ref_invalid"))
 
@@ -3774,7 +3739,7 @@ def build_layout_qc_receipt(
         "publication_ready": False,
     }
     return {
-        "receipt_id": f"sha256:{_canonical_json_sha256(payload)}",
+        "receipt_id": canonical_json_sha256(payload, prefixed=True),
         **payload,
     }
 
@@ -4470,7 +4435,7 @@ def inspect_display_artifact(artifact_path: str | Path) -> dict[str, Any]:
         return _finalize_inspection(candidate, findings)
 
     try:
-        audit["sha256"] = _sha256(path)
+        audit["sha256"] = sha256_file(path)
         audit["file_readable"] = True
         with path.open("rb") as handle:
             prefix = handle.read(1024)

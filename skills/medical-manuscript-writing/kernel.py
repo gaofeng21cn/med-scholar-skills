@@ -26,7 +26,9 @@ from runtime.kernel_validation import (  # noqa: E402
     StrictNonNegativeInt,
     StrippedNonEmptyStr,
     ValidationError,
+    canonical_json_bytes,
     is_sha256_digest,
+    make_finding,
     parse_exact_ref,
 )
 
@@ -576,12 +578,7 @@ def build_authoring_freeze_handoff_candidate(
         ref_name: dict(candidate_refs[ref_name])
         for ref_name in AUTHORING_FREEZE_INPUT_REFS
     }
-    payload = json.dumps(
-        frozen_inputs,
-        ensure_ascii=True,
-        separators=(",", ":"),
-        sort_keys=True,
-    ).encode("utf-8")
+    payload = canonical_json_bytes(frozen_inputs)
     snapshot_sha256 = hashlib.sha256(payload).hexdigest()
     return {
         "surface_kind": "authoring_freeze_handoff_audit_candidate.v1",
@@ -768,9 +765,7 @@ def medical_initial_draft_applicability_disposition_exact_ref(
 def _medical_initial_draft_applicability_disposition_payload(
     candidate: Mapping[str, object],
 ) -> bytes:
-    return json.dumps(
-        candidate, ensure_ascii=True, separators=(",", ":"), sort_keys=True
-    ).encode("utf-8")
+    return canonical_json_bytes(candidate)
 
 
 def medical_initial_draft_preflight_candidate_schema() -> dict[str, Any]:
@@ -1323,11 +1318,7 @@ def _validate_applicability_disposition_binding(
 
 
 def _preflight_violation(code: str, field: str) -> dict[str, object]:
-    return {
-        "code": code,
-        "field": field,
-        "writes_authority": False,
-    }
+    return make_finding(code, field=field)
 
 
 def section_scaffold(section_type: str, claim_refs: list[str] | None = None) -> dict[str, Any]:
@@ -1737,24 +1728,13 @@ def validate_author_stance_integrity_candidate(
 def _author_input_finding(
     code: str, surface_ref: str, action: str
 ) -> dict[str, object]:
-    return {
-        "code": code,
-        "surface_ref": surface_ref,
-        "action": action,
-        "writes_authority": False,
-    }
+    return make_finding(code, surface_ref=surface_ref, action=action)
 
 
 def _terminology_finding(
     code: str, surface_kind: str, action: str, *, term: str = ""
 ) -> dict[str, object]:
-    return {
-        "code": code,
-        "surface_kind": surface_kind,
-        "term": term,
-        "action": action,
-        "writes_authority": False,
-    }
+    return make_finding(code, surface_kind=surface_kind, term=term, action=action)
 
 
 def _matched_terms(text: str, terms: tuple[str, ...]) -> list[str]:

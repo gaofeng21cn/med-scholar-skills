@@ -19,6 +19,7 @@ from runtime.kernel_validation import (  # noqa: E402
     StrictNonNegativeInt,
     ValidationError,
     is_exact_ref,
+    make_finding,
 )
 
 
@@ -44,13 +45,6 @@ class _EndpointStateCountsModel(StrictKernelModel):
     event_free_count: StrictNonNegativeInt
     source_policy_ref: ExactRefModel
     regeneration_ref: ExactRefModel
-
-
-class _RecoverableGapAuditModel(StrictKernelModel):
-    machine_check_status: Literal["candidate_complete"]
-    gap_id: NonEmptyStr
-    reconstruction_outcome: Literal["reconstructed", "not_reconstructed"]
-    authority: Literal[False]
 
 
 DATA_FREEZE_REFS = (
@@ -645,12 +639,7 @@ def _validate_clinical_analysis_input_identity_candidate(
 
 
 def _identity_finding(code: str, field: str, action: str) -> dict[str, object]:
-    return {
-        "code": code,
-        "field": field,
-        "action": action,
-        "writes_authority": False,
-    }
+    return make_finding(code, field=field, action=action)
 
 
 def _validate_identity_exact_ref(value: object, field: str) -> list[str]:
